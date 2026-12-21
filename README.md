@@ -609,9 +609,16 @@ the launcher motor says otherwise, each field optional: `yaw_deg` the direction 
 (`180` throws over the back), `angle_deg` the elevation (a `hood` servo at its center leaves it as
 it is, and turning it adds to it as before), `exit_m` where the ball leaves, `[forward, left,
 height]` in meters from the floor under the robot's center, and `efficiency` the ball's speed as a
-share of the flywheel's surface speed (default `0.5`). A CAD flywheel still lets the ball go from
-its rim, along this direction. The ball goes through its own robot for a moment as it leaves,
-whichever way it is thrown.
+share of the flywheel's surface speed (default `0.5`, a ball rolling between a turning wheel and a
+still hood). A CAD flywheel still lets the ball go from its rim, along this direction. The ball goes
+through its own robot for a moment as it leaves, whichever way it is thrown. A launcher with a
+`launch` object also pays for each throw: the ball's motion and spin come out of the flywheel's
+energy, so a quick volley sags by what its inertia (`load.inertia`) says.
+
+Real shots scatter: `speed_sd` (a fraction of the launch speed), `angle_sd_deg` and `yaw_sd_deg`
+give each shot a normal draw, from a sequence that starts from `seed` (default 0) when the robot is
+built, so a run repeats. Without them every shot is the same. A robot's efficiency and scatter are
+best set from how its real shots land (its hit rate from a known spot and speed), not from CAD.
 
 ```json
 { "type": "motor", "name": "flywheel", "motor": "REV HD Hex 1:1", "role": "launcher",
@@ -925,7 +932,9 @@ The suite includes:
 - `GameElementsTest`: POLLEN and NECTAR counts and staging per section 10.3.1, balls at rest,
   pushing, intake (4-ball limit; a slow Core Hex, a CR servo or a reversed intake takes balls in
   too), launching (a launcher with a `launch` throws over the robot's back from its exit point, at
-  its angle and efficiency, and clear of its own robot; a hood adds to its angle), and the CELLS:
+  its angle and efficiency, and clear of its own robot; a hood adds to its angle; its scatter is
+  drawn per shot and repeats with its seed; a throw slows its flywheel by the energy the ball
+  takes), and the CELLS:
   NECTAR stays in the upward-facing
   CELLS, a ball shot into the open end stays, a ball dropped on the roof bounces off, and a ball
   in a downward-facing CELL rolls out, and a ball thrown at a CELL's side bounces off. The
