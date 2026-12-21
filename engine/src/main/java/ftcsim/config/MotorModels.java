@@ -45,14 +45,20 @@ public final class MotorModels {
         gobilda("goBILDA 5203 60rpm", 2786.2, 99.5, 60, 133.2);
         gobilda("goBILDA 5203 43rpm", 3895.9, 139, 43, 182.8);
         gobilda("goBILDA 5203 30rpm", 5281.1, 188, 30, 250.0);
-        // REV HD Hex: 6000 RPM, 0.105 N m stall, 8.5 A; 28 counts/rev at the motor.
+        // REV HD Hex: 6000 RPM, 0.105 N m stall, 8.5 A; 28 counts/rev at the motor. UltraPlanetary
+        // cartridges are named 3:1, 4:1 and 5:1 but are 2.89, 3.61 and 5.23; stacked, they multiply.
+        rev("REV HD Hex 1:1", 28, 1, 6000);
         rev("REV HD Hex 20:1", 560, 20, 300);
         rev("REV HD Hex 40:1", 1120, 40, 150);
         rev("REV HD Hex UltraPlanetary 3:1", 28 * 2.89, 2.89, 6000 / 2.89);
         rev("REV HD Hex UltraPlanetary 4:1", 28 * 3.61, 3.61, 6000 / 3.61);
         rev("REV HD Hex UltraPlanetary 5:1", 28 * 5.23, 5.23, 6000 / 5.23);
+        rev("REV HD Hex UltraPlanetary 9:1", 28 * 2.89 * 2.89, 2.89 * 2.89, 6000 / (2.89 * 2.89));
         rev("REV HD Hex UltraPlanetary 12:1", 28 * 2.89 * 3.61, 2.89 * 3.61, 6000 / (2.89 * 3.61));
+        rev("REV HD Hex UltraPlanetary 15:1", 28 * 2.89 * 5.23, 2.89 * 5.23, 6000 / (2.89 * 5.23));
+        rev("REV HD Hex UltraPlanetary 16:1", 28 * 3.61 * 3.61, 3.61 * 3.61, 6000 / (3.61 * 3.61));
         rev("REV HD Hex UltraPlanetary 20:1", 28 * 3.61 * 5.23, 3.61 * 5.23, 6000 / (3.61 * 5.23));
+        rev("REV HD Hex UltraPlanetary 25:1", 28 * 5.23 * 5.23, 5.23 * 5.23, 6000 / (5.23 * 5.23));
         put(new Spec("REV Core Hex", 288, 72, 125, 3.2, 4.4, 0.18, 2.0e-6));
         put(new Spec("AndyMark NeveRest 40", 1120, 40, 160, 2.47, 11.5, 0.4, 4.0e-6));
         put(new Spec("AndyMark NeveRest 20 Orbital", 537.6, 19.2, 340, 1.24, 11.5, 0.4, 4.0e-6));
