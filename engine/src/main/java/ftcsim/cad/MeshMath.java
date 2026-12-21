@@ -239,7 +239,61 @@ public final class MeshMath {
             }
         }
         // Whether to split is judged on the quick boxes; the box kept is fitted closely.
-        out.add(obb(p, sub, minThickness));
+        Box fitted = obb(p, sub, minThickness);
+        Box square = boxAlong(p, sub, Geom3.IDENTITY, minThickness);
+        if (reachesPast(fitted, square)) {
+            // The smallest box around an odd shape (a wedge-shaped ramp, a bent panel) can be
+            // diagonal with its corners well past the piece itself: below the floor, holding the
+            // robot up off its wheels, or out of its side. Cut the piece in two along its longest
+            // side and fit each half, or take its square box when it can't be cut any further.
+            if (depth < MAX_SPLIT_DEPTH && tris.length >= 8) {
+                // Across whichever side's middle leaves the two halves the smallest square boxes:
+                // a wedge comes apart along its slope, into a staircase that hugs it.
+                int[] bestLeft = null, bestRight = null;
+                double bestVolume = Double.MAX_VALUE;
+                double[] keys = new double[tris.length];
+                Integer[] order = new Integer[tris.length];
+                for (int axis = 0; axis < 3; axis++) {
+                    for (int i = 0; i < tris.length; i++) {
+                        int t = tris[i];
+                        keys[i] = p[ix[t * 3] * 3 + axis] + p[ix[t * 3 + 1] * 3 + axis] + p[ix[t * 3 + 2] * 3 + axis];
+                        order[i] = i;
+                    }
+                    Arrays.sort(order, (a, b) -> Double.compare(keys[a], keys[b]));
+                    int n = tris.length / 2;
+                    int[] left = new int[n], right = new int[tris.length - n];
+                    for (int i = 0; i < n; i++) left[i] = tris[order[i]];
+                    for (int i = n; i < tris.length; i++) right[i - n] = tris[order[i]];
+                    double v = boxAlong(p, gather(ix, left), Geom3.IDENTITY, minThickness).volume()
+                            + boxAlong(p, gather(ix, right), Geom3.IDENTITY, minThickness).volume();
+                    if (v < bestVolume) {
+                        bestVolume = v;
+                        bestLeft = left;
+                        bestRight = right;
+                    }
+                }
+                fit(p, ix, bestLeft, minThickness, depth + 1, out);
+                fit(p, ix, bestRight, minThickness, depth + 1, out);
+                return;
+            }
+            fitted = square;
+        }
+        out.add(fitted);
+    }
+
+    /** How far a box may reach past its piece's own (axis-aligned) bounds. */
+    private static final double MAX_REACH_PAST_M = 0.005;
+
+    /** Whether box {@code b}'s corners reach more than {@link #MAX_REACH_PAST_M} past {@code bounds}' sides. */
+    private static boolean reachesPast(Box b, Box bounds) {
+        double[] r = b.rotation(), s = b.size();
+        for (int k = 0; k < 3; k++) {
+            double ext = 0;
+            for (int j = 0; j < 3; j++) ext += Math.abs(r[k * 3 + j]) * s[j] / 2;
+            double lo = bounds.center()[k] - bounds.size()[k] / 2, hi = bounds.center()[k] + bounds.size()[k] / 2;
+            if (b.center()[k] - ext < lo - MAX_REACH_PAST_M || b.center()[k] + ext > hi + MAX_REACH_PAST_M) return true;
+        }
+        return false;
     }
 
     /** The box along the principal axes alone: quick, and good for a long part. */

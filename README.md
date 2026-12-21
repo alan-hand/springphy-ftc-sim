@@ -809,7 +809,11 @@ such as `package://robot/meshes/arm.stl` are looked up next to the URDF and in i
   a Γ gets a box per bar instead of one box that also fills its empty corner. Each box is the
   smallest one that holds its piece, so a squarish plate flush with the robot's side gets a box
   flush with it too, not a diagonal one poking out of the robot (which would push it off a wall it
-  starts against). Moving parts (links) are fitted the same way.
+  starts against). A box never reaches more than 5 mm past its piece's own bounds: the smallest
+  box around a wedge-shaped ramp or a bent panel can be diagonal with a corner under the floor,
+  holding the robot up off its wheels, so such a piece is cut along whichever side leaves the
+  smallest halves (a ramp comes apart along its slope), or gets a square box once it can't be cut
+  further. Moving parts (links) are fitted the same way.
 - **Odometry wheels** (round wheels on the floor named like *odometry*, *dead*, *tracking* or
   *encoder*, or much smaller than the drive wheels) are drawn and weighed with the chassis but
   don't collide. Real pods are sprung, so in the CAD their wheels stick out a little under the

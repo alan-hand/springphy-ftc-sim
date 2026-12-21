@@ -1194,6 +1194,52 @@ class CadImportTest {
         assertTrue(boxes < 3 * solid, String.format("boxes %.0f cm3 for a part of %.0f cm3", boxes * 1e6, solid * 1e6));
     }
 
+    @Test
+    void aWedgeOnTheFloorGetsBoxesThatStayAboveIt() {
+        // A ramp: flat underneath 6 mm up, rising from 6 to 75 mm over 186 mm, 225 mm wide. Its
+        // smallest box is tilted, with a corner 20 mm under the floor, which held a robot up off
+        // its wheels.
+        double x0 = 0, x1 = 0.186, w = 0.1125, zb = 0.006, zt = 0.075;
+        // Its faces in strips along x, as a CAD tessellation has many triangles.
+        int n = 24;
+        List<Float> pos = new ArrayList<>();
+        List<Integer> tri = new ArrayList<>();
+        java.util.function.Function<double[], Integer> v = q -> {
+            pos.add((float) q[0]);
+            pos.add((float) q[1]);
+            pos.add((float) q[2]);
+            return pos.size() / 3 - 1;
+        };
+        java.util.function.BiConsumer<double[][], Boolean> quad = (q, flip) -> {
+            int a = v.apply(q[0]), b = v.apply(q[1]), c = v.apply(q[2]), d = v.apply(q[3]);
+            if (flip) tri.addAll(List.of(a, c, b, a, d, c));
+            else tri.addAll(List.of(a, b, c, a, c, d));
+        };
+        for (int i = 0; i < n; i++) {
+            double xa = x0 + (x1 - x0) * i / n, xb = x0 + (x1 - x0) * (i + 1) / n;
+            double za = zb + (zt - zb) * i / n, zz = zb + (zt - zb) * (i + 1) / n;
+            quad.accept(new double[][]{{xa, -w, zb}, {xb, -w, zb}, {xb, w, zb}, {xa, w, zb}}, true);        // bottom
+            quad.accept(new double[][]{{xa, -w, za}, {xb, -w, zz}, {xb, w, zz}, {xa, w, za}}, false);       // slope
+            quad.accept(new double[][]{{xa, -w, zb}, {xb, -w, zb}, {xb, -w, zz}, {xa, -w, za}}, false);     // sides
+            quad.accept(new double[][]{{xa, w, zb}, {xb, w, zb}, {xb, w, zz}, {xa, w, za}}, true);
+        }
+        quad.accept(new double[][]{{x1, -w, zb}, {x1, w, zb}, {x1, w, zt}, {x1, -w, zt}}, false);           // the high end
+        float[] pa = new float[pos.size()];
+        for (int i = 0; i < pa.length; i++) pa[i] = pos.get(i);
+        int[] ix = tri.stream().mapToInt(Integer::intValue).toArray();
+        double lowest = Double.MAX_VALUE, volume = 0;
+        for (MeshMath.Box b : MeshMath.fitBoxes(new MeshPart("ramp", 0x808080, pa, ix), 0.006)) {
+            double ext = 0;
+            for (int j = 0; j < 3; j++) ext += Math.abs(b.rotation()[6 + j]) * b.size()[j] / 2;
+            lowest = Math.min(lowest, b.center()[2] - ext);
+            volume += b.volume();
+        }
+        double solid = 0.5 * (x1 - x0) * (zt - zb) * 2 * w;
+        System.out.printf("wedge: lowest box corner %.1f mm, boxes %.0f cm3 for %.0f cm3%n", lowest * 1000, volume * 1e6, solid * 1e6);
+        assertTrue(lowest > zb - 0.0051, "no box reaches under the wedge: " + lowest);
+        assertTrue(volume < 2.5 * solid, "the boxes still hug the wedge");
+    }
+
     private static MeshPart part(String path, double x, double y, double z, double sx, double sy, double sz) {
         MeshFiles.Mesh b = MeshFiles.box(sx, sy, sz);
         return new MeshPart(path, 0x808080, Geom3.apply(Geom3.transform(Geom3.IDENTITY, new double[]{x, y, z}), b.positions()), b.indices());
