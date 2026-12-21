@@ -1,6 +1,7 @@
 package ftcsim;
 
 import java.awt.Desktop;
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -20,6 +21,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import ftcsim.runner.TeamCodeCompiler;
+import ftcsim.runner.TeamLibraries;
 import ftcsim.season.Season;
 import ftcsim.server.WebServer;
 import ftcsim.sim.SimRobot;
@@ -48,7 +50,7 @@ public final class Main {
             return;
         }
         options.warnings().forEach(System.err::println);
-        String[] project = options.project(), robot = options.robot(), alliance = options.alliance();
+        String[] project = options.project(), robot = options.robot(), alliance = options.alliance(), libs = options.libs();
         String season = options.season();
         int count = options.count();
         int port = options.port();
@@ -92,7 +94,10 @@ public final class Main {
             Project pr = project(project[k] != null ? project[k] : project[1], home, count > 1 ? "Robot " + k + ": " : "");
             Path robotWork = count == 1 ? work : work.resolve("robot" + k);
             Files.createDirectories(robotWork);
-            specs.add(new Simulator.RobotSpec(robotFile, new TeamCodeCompiler(pr.roots(), robotWork), pr.label(), alliance[k]));
+            // A robot without its own project runs robot 1's, with robot 1's libraries.
+            String robotLibs = project[k] != null || k == 1 ? libs[k] : libs[1];
+            TeamLibraries libraries = new TeamLibraries(pr.dir(), libraryPaths(robotLibs), home.resolve("build/team-libraries"));
+            specs.add(new Simulator.RobotSpec(robotFile, new TeamCodeCompiler(pr.roots(), robotWork, libraries), pr.label(), alliance[k]));
         }
 
         Season game;
@@ -145,8 +150,18 @@ public final class Main {
         Thread.currentThread().join();
     }
 
-    /** The TeamCode source folders of one project (or the bundled examples), and how to describe it. */
-    private record Project(List<TeamCodeCompiler.SourceRoot> roots, String label) {
+    /** The TeamCode source folders of one project (or the bundled examples), how to describe it, and its folder (null for the examples). */
+    private record Project(List<TeamCodeCompiler.SourceRoot> roots, String label, Path dir) {
+    }
+
+    /** {@code libs=} or {@code --libs}: paths separated by the system's path separator (; on Windows, : elsewhere) or commas. */
+    static List<Path> libraryPaths(String libs) {
+        List<Path> out = new ArrayList<>();
+        if (libs == null || libs.isBlank()) return out;
+        for (String p : libs.split(Pattern.quote(File.pathSeparator) + "|,")) {
+            if (!p.isBlank()) out.add(Paths.get(p.strip()).toAbsolutePath().normalize());
+        }
+        return out;
     }
 
     /**
@@ -157,6 +172,17 @@ public final class Main {
     static String fromCaller(String path, String callerDir) {
         if (callerDir == null || callerDir.isBlank() || Paths.get(path).isAbsolute()) return path;
         return Paths.get(callerDir).resolve(path).normalize().toString();
+    }
+
+    /** Several paths typed on the command line ({@link #libraryPaths}), each where the user typed it. */
+    static String fromCallerList(String paths, String callerDir) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : paths.split(Pattern.quote(File.pathSeparator) + "|,")) {
+            if (p.isBlank()) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(fromCaller(p.strip(), callerDir));
+        }
+        return sb.toString();
     }
 
     /**
@@ -182,7 +208,7 @@ public final class Main {
      * alliance are by robot number, from 1 (null where not given); count is how many robots;
      * warnings are for the user.
      */
-    record Options(String season, String[] project, String[] robot, String[] alliance, int count, int port,
+    record Options(String season, String[] project, String[] robot, String[] alliance, String[] libs, int count, int port,
                    boolean openBrowser, boolean help, List<String> warnings) {
     }
 
@@ -202,8 +228,9 @@ public final class Main {
      */
     static Options parse(Map<String, String> props, String[] args, String callerDir) throws UsageError {
         int max = Simulator.MAX_ROBOTS;
-        String[] project = new String[max + 1], robot = new String[max + 1], alliance = new String[max + 1];
+        String[] project = new String[max + 1], robot = new String[max + 1], alliance = new String[max + 1], libs = new String[max + 1];
         project[1] = props.getOrDefault("project", props.get("project1"));
+        libs[1] = props.getOrDefault("libs", props.get("libs1"));
         robot[1] = props.getOrDefault("robot", props.getOrDefault("robot1", "robots/mecanum.json"));
         alliance[1] = props.getOrDefault("alliance", props.get("alliance1"));
         int count = 1;
@@ -211,6 +238,7 @@ public final class Main {
             project[k] = props.get("project" + k);
             robot[k] = props.get("robot" + k);
             alliance[k] = props.get("alliance" + k);
+            libs[k] = props.get("libs" + k);
             if (project[k] != null || robot[k] != null || alliance[k] != null) count = k;
         }
         String season = props.getOrDefault("season", Season.DEFAULT);
@@ -222,7 +250,7 @@ public final class Main {
         String typedNumbered = null;     // the command line's option for the highest-numbered robot
         int typedCount = 1;
 
-        Pattern numbered = Pattern.compile("--(project|robot|alliance)([1-9])");
+        Pattern numbered = Pattern.compile("--(project|robot|alliance|libs)([1-9])");
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
             Matcher m = numbered.matcher(a);
@@ -233,6 +261,7 @@ public final class Main {
                 switch (m.group(1)) {
                     case "project" -> project[k] = fromCaller(v, callerDir);
                     case "robot" -> robot[k] = fromCallerIf(v, callerDir, Files::isRegularFile);
+                    case "libs" -> libs[k] = fromCallerList(v, callerDir);
                     default -> alliance[k] = v;
                 }
                 if (k >= typedCount) {
@@ -246,6 +275,7 @@ public final class Main {
                 case "--project", "-p" -> project[1] = fromCaller(value(args, i++), callerDir);
                 case "--robot", "-r" -> robot[1] = fromCallerIf(value(args, i++), callerDir, Files::isRegularFile);
                 case "--alliance" -> alliance[1] = value(args, i++);
+                case "--libs" -> libs[1] = fromCallerList(value(args, i++), callerDir);
                 case "--robots" -> {
                     robots = number(value(args, i++), a);
                     robotsTyped = true;
@@ -253,7 +283,7 @@ public final class Main {
                 case "--port" -> port = number(value(args, i++), a);
                 case "--no-browser" -> openBrowser = false;
                 case "--help", "-h" -> {
-                    return new Options(season, project, robot, alliance, count, port, openBrowser, true, warnings);
+                    return new Options(season, project, robot, alliance, libs, count, port, openBrowser, true, warnings);
                 }
                 default -> throw new UsageError("Unknown option " + a, true);
             }
@@ -276,7 +306,7 @@ public final class Main {
         } else {
             count = Math.max(Math.max(count, typedCount), robots);
         }
-        return new Options(season, project, robot, alliance, count, port, openBrowser, false, warnings);
+        return new Options(season, project, robot, alliance, libs, count, port, openBrowser, false, warnings);
     }
 
     /** The value after option {@code args[i]}: missing when it is the last argument or another option. */
@@ -340,6 +370,7 @@ public final class Main {
     private static Project project(String project, Path home, String who) {
         List<TeamCodeCompiler.SourceRoot> roots = new ArrayList<>();
         String label;
+        Path dir = null;
         if (project != null && !project.isBlank()) {
             Path p = Paths.get(project).toAbsolutePath().normalize();
             if (!Files.isDirectory(p)) {
@@ -363,12 +394,13 @@ public final class Main {
             Path samples = p.resolve("FtcRobotController/src/main/java/org/firstinspires/ftc/robotcontroller/external/samples");
             if (Files.isDirectory(samples)) roots.add(new TeamCodeCompiler.SourceRoot(samples, true));
             label = p.toString();
+            dir = p;
         } else {
             roots.add(new TeamCodeCompiler.SourceRoot(home.resolve("examples/teamcode"), false));
             roots.add(new TeamCodeCompiler.SourceRoot(home.resolve("examples/samples"), true));
             label = "examples (no --project given)";
         }
-        return new Project(roots, label);
+        return new Project(roots, label, dir);
     }
 
     private static void deleteTree(Path dir) {
@@ -400,6 +432,9 @@ public final class Main {
                       --port N        the Driver Station page's port; default 8080. If another
                                       program has it, the next free one up to N+9 is used
                       --no-browser    don't open the Driver Station page in the browser
+                      --libs PATHS    jars, AARs or folders of them that TeamCode uses, besides the
+                                      libraries your project's build.dependencies.gradle lists
+                                      (which the simulator downloads); separated by commas
                   -h, --help          print this and stop
 
                 More robots on the same field (up to 4, at most two per alliance):
@@ -408,14 +443,15 @@ public final class Main {
                       --projectK DIR  robot K's FtcRobotController project (K = 2, 3, 4)
                       --robotK FILE   robot K's description
                       --allianceK A   robot K's alliance, red or blue
+                      --libsK PATHS   robot K's extra libraries
                                       (default: robot 1 red, robot 2 blue, robot 3 red, robot 4 blue)
 
                 A relative path is where you typed the command; a robot file or season that isn't
                 there is taken from the simulator's folder (robots/..., seasons/...).
 
                 Defaults can be kept in sim.properties, in the simulator's folder, one key=value a line:
-                project, robot, season, alliance, port, open_browser (true or false), robots, and
-                projectK, robotK, allianceK (project1, robot1 and alliance1 are robot 1's too). Its
+                project, robot, season, alliance, libs, port, open_browser (true or false), robots,
+                and projectK, robotK, allianceK, libsK (project1... are robot 1's too). Its
                 paths are relative to the simulator's folder. Options on the command line win; with
                 --robots, robots after N that sim.properties sets up are left out.""".formatted(
                 String.join(", ", Season.available(Paths.get("").toAbsolutePath().resolve("seasons"))), Season.DEFAULT);

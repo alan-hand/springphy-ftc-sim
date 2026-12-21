@@ -54,8 +54,9 @@ files a running one is using; copies no simulator uses any more are deleted by t
 | `--alliance A` | `alliance` | robot 1's alliance, `red` (default) or `blue` |
 | `--port N` | `port` | the Driver Station page's port; default 8080, or the next free one up to N+9 |
 | `--no-browser` | `open_browser=false` | don't open the page in the browser |
+| `--libs PATHS` | `libs` | jars, AARs or folders of them that TeamCode uses, besides the libraries the project's Gradle files list ([Libraries](#libraries)); separated by commas |
 | `--robots N` | `robots` | how many robots (1–4); on the command line, robots after N that `sim.properties` sets up are left out |
-| `--project2 DIR` … `--project4 DIR`, `--robot2 FILE` …, `--alliance2 A` … | `project2`, `robot2`, `alliance2` … | robot 2–4's own project, robot file and alliance ([Several robots on one field](#several-robots-on-one-field)) |
+| `--project2 DIR` … `--project4 DIR`, `--robot2 FILE` …, `--alliance2 A` …, `--libs2 PATHS` … | `project2`, `robot2`, `alliance2`, `libs2` … | robot 2–4's own project, robot file and alliance ([Several robots on one field](#several-robots-on-one-field)) |
 | `-h`, `--help` | | print the options and stop |
 
 A relative `--project` is where you typed the command. A relative `--robot` or `--season` is
@@ -348,9 +349,38 @@ for `season.json` come from there.
 - Files that use something the simulator does not model (for example an EasyOpenCV camera, or
   Android UI classes) are skipped and listed under **Build** with the reason. Everything else still
   runs.
+- Libraries such as Pedro Pathing, Road Runner or FTCLib come from your project's own Gradle
+  files, as for the robot ([Libraries](#libraries)).
 - Never import `ftcsim.*` in TeamCode. Those are simulator internals that don't exist on the robot,
   and the simulator refuses to build a file that uses them.
 - Deploy to the robot with your usual tools, or from the simulator (below).
+
+### Libraries
+
+TeamCode that uses a library (Pedro Pathing, Road Runner, FTCLib, ...) builds and runs with it, as
+in Android Studio. The simulator reads the libraries your project's Gradle files list, the
+`implementation` and `api` lines of `build.dependencies.gradle` and `TeamCode/build.gradle`, and
+downloads them from the repositories those files name (`mavenCentral()`, `google()`,
+`maven { url '...' }`), with the libraries they need in turn, choosing the highest version when two
+are asked for, as Gradle does. An Android library (AAR) gives its classes. They are kept in
+`build/team-libraries/`, so later starts need no network. Change the Gradle files and the next
+build uses the new libraries.
+
+- The FTC SDK's own artifacts (`org.firstinspires.ftc:...`) are the simulator's, and Android's
+  libraries (`androidx...`, as `androidx.appcompat` in every FtcRobotController project) only
+  run on the robot: those are not downloaded, and the robot log says so.
+- A library class that needs a part of Android or of the Robot Controller app the simulator
+  doesn't have (or a hardware device it doesn't model) can't run here, but the rest of its library
+  can. A TeamCode file that uses such a class is skipped and listed under **Build**, naming the
+  class and what it needs. Pedro Pathing's tuners (`com.pedropathing:tuning`), for example, run as
+  a web page served by the Robot Controller app, so the files with your `@Tuner` procedures are
+  skipped, while your OpModes that follow paths run.
+- TeamCode runs with the libraries' versions your build chose, even of a library the simulator
+  also uses itself (the simulator's web server has its own Kotlin standard library, for example).
+- A jar or an AAR that isn't in a repository (in `TeamCode/libs`, say) is added with `--libs` or
+  `libs=` in `sim.properties`: files or folders of them, separated by commas.
+- Only `group:artifact:version` dependencies are read. A version catalog (`libs.pedro`) or a
+  `platform(...)` line is listed in the robot log as not read: add those libraries with `libs=`.
 
 ### Editing and deploying in the simulator
 
@@ -957,6 +987,13 @@ The suite includes:
   Reset is refused meanwhile); the device panel is told what has no value; on Windows, where the
   simulator holds the system timer at 1 ms, the physics loop pauses about a millisecond between
   passes (checked there only: elsewhere the timer isn't the simulator's).
+- `TeamLibrariesTest`: a project's libraries are read from its Gradle files (Groovy or Kotlin
+  script, comments left out) and found in the repositories they name, with the libraries they
+  need, the highest version of one asked for twice winning; the FTC SDK, Android's libraries and
+  test and optional libraries aren't asked for; an AAR gives its classes; a new start takes them
+  from the cache with the repository gone; a library class that needs a part of Android sets aside
+  only the TeamCode files that use it, saying why; TeamCode runs with its own version of a
+  library the simulator also has (Kotlin); and `libs=` adds jars, AARs and folders of them.
 - `WebServerTest`, `CodeEditorTest`, `DeployTest`, `LauncherTest`, `TeamCodeCompilerTest`,
   `OptionsTest`: the page's server answers only requests addressed to this computer, and its
   WebSocket only the simulator's own page; it passes over a port another program has at
