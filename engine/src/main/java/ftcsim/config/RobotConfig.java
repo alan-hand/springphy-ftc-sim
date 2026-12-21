@@ -245,9 +245,27 @@ public final class RobotConfig {
             return "reverse".equalsIgnoreCase(intakeDirection == null ? "" : intakeDirection.trim());
         }
 
+        /** A launcher: where and which way it throws; absent, over the front from above the chassis's back. */
+        public Launch launch;
+
         // analog: a constant voltage, or the servo or motor whose angle it reads (0-3.3 V per turn)
         public double volts = 0;
         public String encoderOf;
+    }
+
+    /**
+     * How a launcher (a motor with role "launcher") throws, in the robot frame: {@code yaw_deg}
+     * the direction around the vertical (0 over the front, 180 over the back), {@code angle_deg}
+     * the elevation with a hood servo at 0.5 (or without a hood), {@code exit_m} where the ball
+     * leaves, [forward, left, height] in meters from the floor under the robot's center, and
+     * {@code efficiency} the ball's speed as a share of the flywheel's surface speed. Each is
+     * optional: 0, 50, a hood above the back of the chassis, and 0.5.
+     */
+    public static final class Launch {
+        public Double yawDeg;
+        public Double angleDeg;
+        public double[] exitM;
+        public Double efficiency;
     }
 
     public static final class Load {
@@ -379,6 +397,20 @@ public final class RobotConfig {
             }
             if (d.aliases == null) throw new IllegalArgumentException("device " + d.name + ": aliases must be a list of names, not null");
             if ("motor".equals(d.type) && d.load == null) throw new IllegalArgumentException("device " + d.name + ": load must be an object");
+            if (d.launch != null) {
+                if (!"launcher".equals(d.role) || !"motor".equals(d.type)) {
+                    throw new IllegalArgumentException("device " + d.name + ": launch is for a launcher, a motor with \"role\": \"launcher\"");
+                }
+                if (d.launch.exitM != null && d.launch.exitM.length != 3) {
+                    throw new IllegalArgumentException("device " + d.name + ": launch.exit_m needs 3 numbers: [forward, left, height] in meters");
+                }
+                if (d.launch.efficiency != null && !(d.launch.efficiency > 0 && d.launch.efficiency <= 1)) {
+                    throw new IllegalArgumentException("device " + d.name + ": launch.efficiency must be more than 0 and at most 1");
+                }
+                if (d.launch.angleDeg != null && !(d.launch.angleDeg > -90 && d.launch.angleDeg < 90)) {
+                    throw new IllegalArgumentException("device " + d.name + ": launch.angle_deg must be between -90 and 90");
+                }
+            }
             if (d.intakeDirection != null) {
                 if (!"forward".equalsIgnoreCase(d.intakeDirection.trim()) && !d.intakeReversed()) {
                     throw new IllegalArgumentException("device " + d.name + ": intake_direction must be \"forward\" or \"reverse\", not \""

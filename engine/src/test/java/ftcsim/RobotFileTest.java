@@ -68,6 +68,17 @@ class RobotFileTest {
         assertTrue(!ok.deviceNames().contains("intake's odometry pod") && ok.deviceNames().contains("intake"));
     }
 
+    @Test
+    void aLaunchIsForALauncherAndItsExitHasThreeNumbers(@TempDir Path dir) throws Exception {
+        String role = "\"role\": \"launcher\",";
+        String m = refused(mecanumWith(dir, role, role + " \"launch\": { \"exit_m\": [-0.1, 0.4] },"));
+        assertTrue(m.contains("launch.exit_m needs 3 numbers"), m);
+        m = refused(mecanumWith(dir, role, role + " \"launch\": { \"efficiency\": 1.5 },"));
+        assertTrue(m.contains("launch.efficiency"), m);
+        m = refused(mecanumWith(dir, "\"role\": \"intake\"", "\"role\": \"intake\", \"launch\": { \"yaw_deg\": 180 }"));
+        assertTrue(m.contains("launch is for a launcher"), m);
+    }
+
     private static final String INTAKE_MOTOR = "\"motor\": \"goBILDA 5203 1150rpm\", \"role\": \"intake\"";
 
     @Test

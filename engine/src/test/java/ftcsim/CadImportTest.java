@@ -903,6 +903,49 @@ class CadImportTest {
         }
     }
 
+    @Test
+    void aCadFlywheelThatThrowsOverTheBackLeavesItsRimBackward() throws Exception {
+        RobotConfig cfg = load("mecanum-cad.json");
+        RobotConfig.Device launcher = cfg.devices.stream().filter(d -> d.name.equals("launcher")).findFirst().orElseThrow();
+        launcher.launch = new RobotConfig.Launch();
+        launcher.launch.yawDeg = 180.0;
+        launcher.launch.angleDeg = 40.0;
+        FieldModel field = FieldModel.loadBiobuzz();
+        Latency.commandNanos = 0;
+        Latency.i2cNanos = 0;
+        RobotRig rig = new RobotRig(cfg, new PhysicsWorld(field));
+        GameElements elements = new GameElements(field, rig);
+        Runnable step = () -> {
+            elements.beforeStep(DT);
+            rig.step(DT);
+        };
+        rig.place(0, -0.3, 0);
+        rig.motors.get("launcher").port.power = 1;
+        for (int i = 0; i < 1500; i++) step.run();
+        List<Ball> held = elements.balls().stream().filter(b -> b.state() == State.HELD).collect(Collectors.toList());
+        assertTrue(!held.isEmpty(), "the pre-load");
+        ServoPort feeder = rig.servoPorts().stream().filter(p -> p.name.equals("feeder")).findFirst().orElseThrow();
+        feeder.position = 1.0;
+        feeder.pwmEnabled = true;
+        double[] flywheel = Geom3.apply(rig.body.robotTransform(), new double[]{-0.110, 0, 0.330});
+        for (int i = 0; i < 1500; i++) {
+            step.run();
+            Ball b = held.stream().filter(x -> x.state() == State.FREE).findFirst().orElse(null);
+            if (b == null) continue;
+            double[] p = {b.position().get0(), b.position().get1(), b.position().get2()};
+            double[] v = {b.velocity().get0(), b.velocity().get1(), b.velocity().get2()};
+            double[] fromAxis = Geom3.mul(Geom3.transpose(Geom3.rot(rig.body.robotTransform())), Geom3.sub(p, flywheel));
+            System.out.printf("CAD backward launch: %.0f mm from the axis at %.1f deg, %.1f m/s at %.1f deg%n", Geom3.norm(Geom3.sub(p, flywheel)) * 1000,
+                    Math.toDegrees(Math.atan2(fromAxis[2], fromAxis[0])), Geom3.norm(v), Math.toDegrees(Math.atan2(v[2], Math.hypot(v[0], v[1]))));
+            assertEquals(0.048 + 0.0355 + 0.005, Geom3.norm(Geom3.sub(p, flywheel)), 0.02, "leaves at the flywheel's rim");
+            assertTrue(v[0] < -1, "over the back: " + v[0]);
+            assertEquals(40, Math.toDegrees(Math.atan2(v[2], Math.hypot(v[0], v[1]))), 3, "at the launch angle");
+            assertEquals(180 - 40, Math.toDegrees(Math.atan2(fromAxis[2], fromAxis[0])), 6, "behind and above the axis, along the launch");
+            return;
+        }
+        throw new AssertionError("no ball was launched");
+    }
+
     /** A two-stage cascade slide from STEP parts: the motor drives stage 1, stage 2 follows at twice. */
     @Test
     void cascadeSlideFollowsItsMotor(@TempDir Path dir) throws Exception {

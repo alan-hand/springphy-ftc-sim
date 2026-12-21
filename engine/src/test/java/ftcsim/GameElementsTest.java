@@ -593,6 +593,87 @@ class GameElementsTest {
         assertEquals(0, s.elements.heldCount(), "positive power spits it out");
     }
 
+    /** robots/mecanum.json with its launcher given a {@code launch} object. */
+    private static Setup withLaunch(Path dir, String launch) throws Exception {
+        String json = Files.readString(Path.of("robots/mecanum.json"));
+        String role = "\"role\": \"launcher\",";
+        assertTrue(json.contains(role), "robots/mecanum.json has its launcher");
+        Path file = dir.resolve("robot.json");
+        Files.writeString(file, json.replace(role, role + " \"launch\": " + launch + ","));
+        return setup(file);
+    }
+
+    /**
+     * Spins the launcher up and turns the feeder until one ball leaves: that ball, its position and
+     * velocity one step after it left (world frame), and the flywheel's speed (rad/s) then.
+     */
+    private static Object[] launchOne(Setup s) {
+        power(s, "launcher", 1);
+        s.run(1.5);
+        ServoPort feeder = s.rig.servoPorts().stream().filter(p -> p.name.equals("feeder")).findFirst().orElseThrow();
+        feeder.position = 1.0;
+        feeder.pwmEnabled = true;
+        List<Ball> held = s.elements.balls().stream().filter(b -> b.state() == State.HELD).collect(Collectors.toList());
+        for (int i = 0; i < 2000; i++) {
+            s.run(DT);
+            for (Ball b : held) {
+                if (b.state() != State.FREE) continue;
+                feeder.position = 0.5;
+                double omega = s.rig.mechanisms.stream().filter(m -> m.device.name.equals("launcher")).findFirst().orElseThrow().motorOmega();
+                return new Object[]{b, new double[]{b.position().get0(), b.position().get1(), b.position().get2()},
+                        new double[]{b.velocity().get0(), b.velocity().get1(), b.velocity().get2()}, omega};
+            }
+        }
+        throw new AssertionError("no ball was launched");
+    }
+
+    @Test
+    void aLauncherThatThrowsOverTheBackThrowsFromItsExitAtItsAngle(@TempDir Path dir) throws Exception {
+        Setup s = withLaunch(dir, "{ \"yaw_deg\": 180, \"angle_deg\": 30, \"exit_m\": [-0.15, 0.05, 0.45], \"efficiency\": 0.4 }");
+        s.rig.place(0, -0.9, Math.toRadians(90));   // facing the rear wall (+y): its back is toward the audience (-y)
+        s.run(0.3);
+        assertEquals(30, s.elements.launchAngleDeg(), 0.5, "with the hood servo at its center, the robot file's angle");
+        Object[] l = launchOne(s);
+        Ball ball = (Ball) l[0];
+        double[] p = (double[]) l[1], v = (double[]) l[2];
+        double speed = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        System.out.printf("backward launch: from (%.3f, %.3f, %.3f) m at (%.2f, %.2f, %.2f) m/s, %.1f deg%n",
+                p[0], p[1], p[2], v[0], v[1], v[2], Math.toDegrees(Math.atan2(v[2], Math.hypot(v[0], v[1]))));
+        // The exit point [-0.15, 0.05, 0.45] in the robot frame, turned with the robot (a step of flight later).
+        assertEquals(-0.05, p[0], 0.02);
+        assertEquals(-0.9 - 0.15, p[1], 0.02);
+        assertEquals(0.45, p[2], 0.02);
+        assertTrue(v[1] < -1 && Math.abs(v[0]) < 0.05 * speed, "over the robot's back (-y here), straight: " + v[0] + ", " + v[1]);
+        assertEquals(30, Math.toDegrees(Math.atan2(v[2], Math.hypot(v[0], v[1]))), 1, "at the launch angle");
+        assertEquals(0.4 * (double) l[3] * 0.096 / 2, speed, 0.05 * speed, "the efficiency times the flywheel's surface speed");
+        // It flies clear of its own robot: always away from it, and it comes down behind the robot.
+        double backEdge = -0.9 - 0.2286;
+        for (int i = 0; i < 100 && ball.position().get2() > 0.1; i++) {
+            s.run(0.005);
+            assertTrue(ball.velocity().get1() < 0, "nothing of the robot turned it back");
+        }
+        assertTrue(ball.position().get1() < backEdge - 0.2, "lands behind the robot: y " + ball.position().get1());
+    }
+
+    @Test
+    void aLaunchsAngleIsWhereItsHoodStartsFrom(@TempDir Path dir) throws Exception {
+        Setup s = withLaunch(dir, "{ \"angle_deg\": 35 }");
+        s.rig.place(0, -0.9, 0);
+        ServoPort hood = s.rig.servoPorts().stream().filter(p -> p.name.equals("hood")).findFirst().orElseThrow();
+        hood.position = 0.5;
+        hood.pwmEnabled = true;
+        s.run(1.0);
+        assertEquals(35, s.elements.launchAngleDeg(), 0.5);
+        hood.position = 1.0;   // the hood servo 150 degrees up adds 25 degrees, as it does to the default 50
+        s.run(1.5);
+        assertEquals(60, s.elements.launchAngleDeg(), 0.5);
+        // Without the rest of launch, a robot still throws over its front from above the chassis's back.
+        Object[] l = launchOne(s);
+        double[] p = (double[]) l[1], v = (double[]) l[2];
+        assertTrue(v[0] > 1 && Math.abs(v[1]) < 0.05 * v[0], "over the front: " + v[0] + ", " + v[1]);
+        assertTrue(p[0] < 0 && p[2] > 0.4, "from above the back of the chassis: " + p[0] + ", " + p[2]);
+    }
+
     private static void ballAt(Setup s, Ball b, double x, double y) {
         s.elements.placeBall(b, x, y);
     }

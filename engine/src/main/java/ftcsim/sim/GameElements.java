@@ -544,25 +544,33 @@ public final class GameElements {
     private void runFeeder(Holder r) {
         if (r.held.isEmpty() || r.sinceFeed < FEED_INTERVAL_S || r.feeder.port.speedDegPerSec < FEED_MIN_DEG_PER_SEC) return;
         double gear = r.launcher.device.externalGearRatio <= 0 ? 1 : r.launcher.device.externalGearRatio;
-        double speed = Math.abs(r.launcher.motorOmega()) / gear * r.launcherWheelRadius * LAUNCH_EFFICIENCY;
+        RobotConfig.Launch launch = r.launcher.device.launch;
+        double efficiency = launch != null && launch.efficiency != null ? launch.efficiency : LAUNCH_EFFICIENCY;
+        double speed = Math.abs(r.launcher.motorOmega()) / gear * r.launcherWheelRadius * efficiency;
         if (speed < LAUNCH_MIN_SPEED) return;   // the ball sits against a stopped flywheel
         RobotRig rig = r.rig;
         Ball b = r.held.remove(0);
         double elev = Math.toRadians(launchAngle(r));
+        // The launch direction in the robot frame: forward unless the launcher says otherwise
+        // (a shooter that throws over the robot's back has yaw 180).
+        double yaw = launch != null && launch.yawDeg != null ? Math.toRadians(launch.yawDeg) : 0;
+        double[] dir = {Math.cos(elev) * Math.cos(yaw), Math.cos(elev) * Math.sin(yaw), Math.sin(elev)};
         RobotConfig.Chassis c = rig.config.chassis;
         double top = c.groundClearanceM + c.frameHeightM;
-        double ex = LAUNCHER_X_M + 0.07 * Math.cos(elev), ez = top + LAUNCHER_ABOVE_TOP_M + 0.07 * Math.sin(elev);
         CadPart flywheel = r.launcherPart;
         DVector3 p;
         if (flywheel != null) {
             // Leaves the CAD flywheel's rim along the launch direction.
             double[] fb = flywheel.bounds;
             double out = r.launcherWheelRadius + b.radius + 0.005;
-            p = flywheel.world(new double[]{(fb[0] + fb[3]) / 2 + out * Math.cos(elev), (fb[1] + fb[4]) / 2, (fb[2] + fb[5]) / 2 + out * Math.sin(elev)});
+            p = flywheel.world(new double[]{(fb[0] + fb[3]) / 2 + out * dir[0], (fb[1] + fb[4]) / 2 + out * dir[1], (fb[2] + fb[5]) / 2 + out * dir[2]});
+        } else if (launch != null && launch.exitM != null) {
+            p = rig.body.pointToWorld(launch.exitM[0], launch.exitM[1], launch.exitM[2]);
         } else {
-            p = rig.body.pointToWorld(ex, 0, ez);
+            // A hood 0.07 m long above the back of the chassis.
+            p = rig.body.pointToWorld(LAUNCHER_X_M + 0.07 * dir[0], 0.07 * dir[1], top + LAUNCHER_ABOVE_TOP_M + 0.07 * dir[2]);
         }
-        DVector3 v = rig.body.vectorToWorld(speed * Math.cos(elev), 0, speed * Math.sin(elev));
+        DVector3 v = rig.body.vectorToWorld(speed * dir[0], speed * dir[1], speed * dir[2]);
         DVector3C rv = rig.body.chassis.getLinearVel();
         free(b, p.get0(), p.get1(), p.get2(), v.get0() + rv.get0(), v.get1() + rv.get1(), v.get2() + rv.get2());
         passThrough(b, rig);
@@ -572,7 +580,9 @@ public final class GameElements {
 
     /** Launch elevation above horizontal set by the hood servo (50° at position 0.5). */
     private static double launchAngle(Holder r) {
-        double a = LAUNCH_ANGLE_AT_CENTER_DEG + (r.hood == null ? 0 : r.hood.angleDeg() * LAUNCH_ANGLE_PER_SERVO_DEG);
+        RobotConfig.Launch launch = r.launcher == null ? null : r.launcher.device.launch;
+        double base = launch != null && launch.angleDeg != null ? launch.angleDeg : LAUNCH_ANGLE_AT_CENTER_DEG;
+        double a = base + (r.hood == null ? 0 : r.hood.angleDeg() * LAUNCH_ANGLE_PER_SERVO_DEG);
         return Math.max(LAUNCH_ANGLE_MIN_DEG, Math.min(LAUNCH_ANGLE_MAX_DEG, a));
     }
 

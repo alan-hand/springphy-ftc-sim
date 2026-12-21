@@ -582,7 +582,7 @@ Main fields (meters and degrees; robot frame +x forward, +y left, +z up):
 | `chassis` | size, mass, color |
 | `drive` | `type` (`mecanum`, `tank`, `tank4`), wheel diameter, wheelbase, track width, `motor` model, external gear ratio, motor names, `mirrored_side` or `mirrored_motors`, grip |
 | `imu` | name and how the Control Hub is mounted (`logo`, `usb`, same words as `RevHubOrientationOnRobot`) |
-| `devices` | `motor` (with a `load`: `roller`, `flywheel`, `arm` with gravity and hard stops, `slide`), `servo`, `crservo`, `pinpoint` (pod offsets, pod type), `odometry_pod` (a dead wheel on a motor's encoder port, below), `otos`, `distance`, `color`, `touch`, `digital_touch`, `analog` (`volts`, or `encoder_of` a servo or motor, read as 0–3.3 V per turn), `led`, `blinkin`, `webcam` (`model`: `Logitech C920` (default), `C270`, `C310`, `Microsoft LifeCam HD-3000`, `goBILDA USB Camera`, `Arducam`; `fps`; `latency_ms`; plus `roll_deg` for a camera mounted turned); each with a mounting position (`x_m`, `y_m`, `z_m` from the floor under the robot's center, `yaw_deg`, `pitch_deg`) and an optional `role` (`intake`, `feeder`, `launcher`, `hood`) for the game pieces and the 3D model; an intake can set `intake_direction` (`"forward"`, the default, or `"reverse"`) |
+| `devices` | `motor` (with a `load`: `roller`, `flywheel`, `arm` with gravity and hard stops, `slide`), `servo`, `crservo`, `pinpoint` (pod offsets, pod type), `odometry_pod` (a dead wheel on a motor's encoder port, below), `otos`, `distance`, `color`, `touch`, `digital_touch`, `analog` (`volts`, or `encoder_of` a servo or motor, read as 0–3.3 V per turn), `led`, `blinkin`, `webcam` (`model`: `Logitech C920` (default), `C270`, `C310`, `Microsoft LifeCam HD-3000`, `goBILDA USB Camera`, `Arducam`; `fps`; `latency_ms`; plus `roll_deg` for a camera mounted turned); each with a mounting position (`x_m`, `y_m`, `z_m` from the floor under the robot's center, `yaw_deg`, `pitch_deg`) and an optional `role` (`intake`, `feeder`, `launcher`, `hood`) for the game pieces and the 3D model; an intake can set `intake_direction` (`"forward"`, the default, or `"reverse"`), and a launcher how it throws (`launch`, below) |
 | `io` | simulated bus latency (default 1 ms per hub command, 2.5 ms per I2C read) |
 | `start` | optional starting pose instead of the season's spot, per season: `{"biobuzz": [x, y, heading]}`; a plain `[x, y, heading]` is a BIOBUZZ spot |
 | `held_m` | optional: where the balls the robot holds are drawn, in the order it took them in (the first is launched first): `[[forward, left, height], ...]` in meters from the floor under the robot's center, the height being the surface a ball rests on (its floor plate, say). Without it, held balls are drawn in a row rising backward from the front of the chassis's top. It only moves the drawing: picking up, holding and launching are the same |
@@ -602,6 +602,22 @@ files say `"left_side_mirrored": true` (left) or `false` (none), which still wor
 motors your code reverses aren't one side's (two diagonal ones, say, as a Pedro Pathing
 `MecanumConfig` can set each motor's direction), list them by their keys in `drive.motors`
 instead: `"mirrored_motors": ["front_right", "back_left"]`.
+
+**How the launcher throws.** A launcher throws over the robot's front at 50° from above the back
+of its chassis, at half its flywheel's surface speed (`load.wheel_diameter_m`). A `launch` object on
+the launcher motor says otherwise, each field optional: `yaw_deg` the direction around the vertical
+(`180` throws over the back), `angle_deg` the elevation (a `hood` servo at its center leaves it as
+it is, and turning it adds to it as before), `exit_m` where the ball leaves, `[forward, left,
+height]` in meters from the floor under the robot's center, and `efficiency` the ball's speed as a
+share of the flywheel's surface speed (default `0.5`). A CAD flywheel still lets the ball go from
+its rim, along this direction. The ball goes through its own robot for a moment as it leaves,
+whichever way it is thrown.
+
+```json
+{ "type": "motor", "name": "flywheel", "motor": "REV HD Hex 1:1", "role": "launcher",
+  "load": { "kind": "flywheel", "wheel_diameter_m": 0.096 },
+  "launch": { "yaw_deg": 180, "angle_deg": 45, "exit_m": [-0.2, 0.0, 0.4] } }
+```
 
 **Odometry pods without a Pinpoint.** Dead wheels whose encoders are plugged into motor ports (as
 Road Runner's and Pedro Pathing's two- and three-wheel localizers read them) are `odometry_pod`
@@ -908,7 +924,9 @@ The suite includes:
   `JavaUtil`, `ThreadPool` and the other common SDK calls builds and runs, and its values flow.
 - `GameElementsTest`: POLLEN and NECTAR counts and staging per section 10.3.1, balls at rest,
   pushing, intake (4-ball limit; a slow Core Hex, a CR servo or a reversed intake takes balls in
-  too), launching, and the CELLS: NECTAR stays in the upward-facing
+  too), launching (a launcher with a `launch` throws over the robot's back from its exit point, at
+  its angle and efficiency, and clear of its own robot; a hood adds to its angle), and the CELLS:
+  NECTAR stays in the upward-facing
   CELLS, a ball shot into the open end stays, a ball dropped on the roof bounces off, and a ball
   in a downward-facing CELL rolls out, and a ball thrown at a CELL's side bounces off. The
   FLOWERS: the stacks stay put, the intake empties a FLOWER from the bottom, a full robot's roller
@@ -952,7 +970,8 @@ The suite includes:
   1 mm under the drive wheels are drawn without colliding, place the Pinpoint's pods (unless the
   robot file does), and the robot drives on them as far and as straight as without them; a URDF limit given on one
   side only stops at 0 on the other; after a Reset the hood moves from its start; a STEP robot
-  whose wheels aren't found weighs what its robot file says. A squarish plate with a rib across
+  whose wheels aren't found weighs what its robot file says. A CAD flywheel set to throw over the
+  back lets the ball go from its rim, behind its axis. A squarish plate with a rib across
   its diagonal gets collision boxes that stay within the plate, and a Γ-shaped frame (a bar of
   many pieces, a leaning leg) gets boxes within 3 times its own volume, not one box around it
   all. `CadMeshTest`: a webcam's own
@@ -961,7 +980,8 @@ The suite includes:
   whatever length its directions are given in.
 - `RobotFileTest`: a robot file's mistakes (a missing motor model, a bad IMU mounting or start,
   two devices with one name, an intake direction, an odometry pod on no motor's port or on one
-  another pod has) are reported naming the field and the file.
+  another pod has, a `launch` on a motor that isn't a launcher or with an `exit_m` of the wrong
+  size) are reported naming the field and the file.
 - `SeasonsTest`: every season pack in `seasons/` loads and plays (its robot starts clear of the
   structures, its game pieces stay on the field). On DECODE: the ARTIFACTS are staged per section
   10.3.1, the GOAL AprilTags sit where FIRST's DECODE tag library puts them, ARTIFACTS dropped into
