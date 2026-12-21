@@ -13,6 +13,7 @@ import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -178,7 +179,10 @@ public final class TeamCodeCompiler {
         List<OpModeInfo> opModes;
         URLClassLoader loader;
         try {
-            loader = new URLClassLoader(new URL[]{out.toUri().toURL()}, OpMode.class.getClassLoader());
+            List<URL> urls = new ArrayList<>();
+            urls.add(out.toUri().toURL());
+            for (String e : extraClasspath()) urls.add(Paths.get(e).toUri().toURL());
+            loader = new URLClassLoader(urls.toArray(new URL[0]), OpMode.class.getClassLoader());
             // The samples by full name: a team's copy of one in TeamCode may keep its class name
             // (FIRST's instructions are to copy a sample and remove @Disabled) and isn't a sample.
             Set<String> sampleClasses = new HashSet<>();
@@ -319,7 +323,15 @@ public final class TeamCodeCompiler {
                 throw new IllegalStateException("Cannot locate the classes of " + c.getName(), e);
             }
         }
+        entries.addAll(extraClasspath());
         return String.join(File.pathSeparator, entries);
+    }
+
+    // EXPERIMENT: third-party libraries (e.g. Pedro Pathing) from FTCSIM_EXTRA_CLASSPATH.
+    static List<String> extraClasspath() {
+        String v = System.getenv("FTCSIM_EXTRA_CLASSPATH");
+        if (v == null || v.isEmpty()) return List.of();
+        return Arrays.stream(v.split(File.pathSeparator)).filter(x -> !x.isEmpty()).collect(Collectors.toList());
     }
 
     private String display(Path f) {
