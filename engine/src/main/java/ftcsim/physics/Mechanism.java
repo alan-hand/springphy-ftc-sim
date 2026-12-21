@@ -144,6 +144,17 @@ public final class Mechanism {
         return position;
     }
 
+    /**
+     * Takes {@code joules} of kinetic energy out of a spinning roller or flywheel (what it gives a
+     * game piece it throws), slowing it as its inertia says. A mechanism on a CAD joint, an arm or
+     * a slide is left alone.
+     */
+    public void takeEnergy(double joules) {
+        if (joint != null || joules <= 0) return;
+        double e = 0.5 * inertiaAtMotor * omegaMotor * omegaMotor - joules;
+        omegaMotor = Math.signum(omegaMotor) * Math.sqrt(Math.max(0, 2 * e / inertiaAtMotor));
+    }
+
     public double motorOmega() {
         return omegaMotor;
     }

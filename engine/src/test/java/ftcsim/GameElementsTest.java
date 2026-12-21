@@ -677,6 +677,80 @@ class GameElementsTest {
         assertTrue(p[0] < 0 && p[2] > 0.4, "from above the back of the chassis: " + p[0] + ", " + p[2]);
     }
 
+    /** Every ball the robot holds thrown, one by one: {speed (m/s), elevation (deg), heading of travel (deg)} of each as it left. */
+    private static List<double[]> volley(Setup s) {
+        power(s, "launcher", 1);
+        s.run(1.5);
+        ServoPort feeder = s.rig.servoPorts().stream().filter(p -> p.name.equals("feeder")).findFirst().orElseThrow();
+        feeder.position = 1.0;
+        feeder.pwmEnabled = true;
+        List<Ball> held = s.elements.balls().stream().filter(b -> b.state() == State.HELD).collect(Collectors.toList());
+        List<double[]> shots = new java.util.ArrayList<>();
+        java.util.Set<Ball> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 3000 && seen.size() < held.size(); i++) {
+            s.run(DT);
+            for (Ball b : held) {
+                if (b.state() != State.FREE || !seen.add(b)) continue;
+                DVector3C v = b.velocity();
+                shots.add(new double[]{Math.sqrt(v.get0() * v.get0() + v.get1() * v.get1() + v.get2() * v.get2()),
+                        Math.toDegrees(Math.atan2(v.get2(), Math.hypot(v.get0(), v.get1()))), Math.toDegrees(Math.atan2(v.get1(), v.get0()))});
+            }
+        }
+        return shots;
+    }
+
+    @Test
+    void aLaunchersScatterIsDrawnPerShotFromItsSeed(@TempDir Path dir) throws Exception {
+        String launch = "{ \"angle_deg\": 40, \"speed_sd\": 0.05, \"angle_sd_deg\": 3, \"yaw_sd_deg\": 2, \"seed\": %d }";
+        List<double[]> a = volley(withLaunch(dir, String.format(launch, 7)));
+        List<double[]> again = volley(withLaunch(dir, String.format(launch, 7)));
+        List<double[]> other = volley(withLaunch(dir, String.format(launch, 8)));
+        List<double[]> none = volley(withLaunch(dir, "{ \"angle_deg\": 40 }"));
+        for (double[] shot : a) System.out.printf("scattered shot: %.2f m/s at %.1f deg, heading %.1f deg%n", shot[0], shot[1], shot[2]);
+        assertEquals(4, a.size(), "the pre-load");
+        for (int i = 0; i < a.size(); i++) {
+            assertEquals(a.get(i)[0], again.get(i)[0], 1e-3, "the same seed throws the same shots");
+            assertEquals(a.get(i)[1], again.get(i)[1], 1e-3);
+        }
+        assertTrue(Math.abs(a.get(0)[1] - other.get(0)[1]) > 1e-3, "another seed, other shots");
+        double spread = a.stream().mapToDouble(x -> x[1]).max().orElseThrow() - a.stream().mapToDouble(x -> x[1]).min().orElseThrow();
+        assertTrue(spread > 0.5 && spread < 20, "elevations scatter by a few degrees: " + spread);
+        assertTrue(a.stream().anyMatch(x -> Math.abs(x[2]) > 0.2), "and so do headings");
+        for (double[] shot : none) {
+            assertEquals(40, shot[1], 0.3, "without scatter every shot leaves at the launcher's angle");
+            assertEquals(0, shot[2], 0.2, "straight ahead");
+        }
+    }
+
+    @Test
+    void aThrowSlowsTheFlywheelByWhatTheBallTakes(@TempDir Path dir) throws Exception {
+        Setup s = withLaunch(dir, "{ \"angle_deg\": 40 }");
+        s.rig.place(0, -0.9, 0);
+        power(s, "launcher", 1);
+        s.run(1.5);
+        ftcsim.physics.Mechanism launcher = s.rig.mechanisms.stream().filter(m -> m.device.name.equals("launcher")).findFirst().orElseThrow();
+        ServoPort feeder = s.rig.servoPorts().stream().filter(p -> p.name.equals("feeder")).findFirst().orElseThrow();
+        feeder.position = 1.0;
+        feeder.pwmEnabled = true;
+        List<Ball> held = s.elements.balls().stream().filter(b -> b.state() == State.HELD).collect(Collectors.toList());
+        for (int i = 0; i < 2000; i++) {
+            double before = launcher.motorOmega();
+            s.run(DT);
+            Ball b = held.stream().filter(x -> x.state() == State.FREE).findFirst().orElse(null);
+            if (b == null) continue;
+            DVector3C v = b.velocity();
+            double speed = Math.sqrt(v.get0() * v.get0() + v.get1() * v.get1() + v.get2() * v.get2());
+            // goBILDA 6000 rpm: its rotor, 3.4e-6 kg m², and the robot file's flywheel, 3e-4.
+            double inertia = 3.4e-6 + 0.0003, mass = 0.022;
+            double expected = Math.sqrt(before * before - 2 * (0.5 * mass * speed * speed * 5.0 / 3.0) / inertia);
+            System.out.printf("throw at %.1f m/s: flywheel %.0f -> %.0f rad/s (%.0f expected)%n", speed, before, launcher.motorOmega(), expected);
+            assertEquals(expected, launcher.motorOmega(), 2.0, "the wheel loses the ball's energy (and the motor's 1 ms of push)");
+            assertTrue(before - launcher.motorOmega() > 5, "a noticeable drop");
+            return;
+        }
+        throw new AssertionError("no ball was launched");
+    }
+
     private static void ballAt(Setup s, Ball b, double x, double y) {
         s.elements.placeBall(b, x, y);
     }

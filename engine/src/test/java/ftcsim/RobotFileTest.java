@@ -75,6 +75,8 @@ class RobotFileTest {
         assertTrue(m.contains("launch.exit_m needs 3 numbers"), m);
         m = refused(mecanumWith(dir, role, role + " \"launch\": { \"efficiency\": 1.5 },"));
         assertTrue(m.contains("launch.efficiency"), m);
+        m = refused(mecanumWith(dir, role, role + " \"launch\": { \"angle_sd_deg\": -1 },"));
+        assertTrue(m.contains("can't be negative"), m);
         m = refused(mecanumWith(dir, "\"role\": \"intake\"", "\"role\": \"intake\", \"launch\": { \"yaw_deg\": 180 }"));
         assertTrue(m.contains("launch is for a launcher"), m);
     }

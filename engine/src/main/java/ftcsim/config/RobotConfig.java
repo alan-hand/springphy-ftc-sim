@@ -266,6 +266,20 @@ public final class RobotConfig {
         public Double angleDeg;
         public double[] exitM;
         public Double efficiency;
+        /**
+         * Shot-to-shot scatter, a normal draw per shot: {@code speed_sd} a fraction of the launch
+         * speed, {@code angle_sd_deg} and {@code yaw_sd_deg} degrees, from a sequence that starts
+         * from {@code seed} (default 0) whenever the robot is built, so a run can be repeated.
+         * Absent, every shot is the same.
+         */
+        public double speedSd;
+        public double angleSdDeg;
+        public double yawSdDeg;
+        public Long seed;
+
+        public boolean scatters() {
+            return speedSd > 0 || angleSdDeg > 0 || yawSdDeg > 0;
+        }
     }
 
     public static final class Load {
@@ -406,6 +420,9 @@ public final class RobotConfig {
                 }
                 if (d.launch.efficiency != null && !(d.launch.efficiency > 0 && d.launch.efficiency <= 1)) {
                     throw new IllegalArgumentException("device " + d.name + ": launch.efficiency must be more than 0 and at most 1");
+                }
+                if (!(d.launch.speedSd >= 0 && d.launch.speedSd < 1 && d.launch.angleSdDeg >= 0 && d.launch.yawSdDeg >= 0)) {
+                    throw new IllegalArgumentException("device " + d.name + ": launch.speed_sd (a fraction below 1), angle_sd_deg and yaw_sd_deg can't be negative");
                 }
                 if (d.launch.angleDeg != null && !(d.launch.angleDeg > -90 && d.launch.angleDeg < 90)) {
                     throw new IllegalArgumentException("device " + d.name + ": launch.angle_deg must be between -90 and 90");

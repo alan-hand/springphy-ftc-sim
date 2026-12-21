@@ -154,6 +154,8 @@ public final class GameElements {
         /** The CAD roller and flywheel, or null. */
         CadPart intakePart, launcherPart;
         double launcherWheelRadius;
+        /** Draws the launcher's per-shot scatter ({@code launch.speed_sd}...), when it has any. */
+        java.util.Random scatter;
         double sinceIntake = 1, sinceFeed = 1;
         int launched = 0;
 
@@ -177,6 +179,8 @@ public final class GameElements {
                 if ("hood".equals(s.device.role)) hood = s;
             }
             launcherWheelRadius = launcher == null ? 0 : launcher.device.load.wheelDiameterM / 2;
+            RobotConfig.Launch launch = launcher == null ? null : launcher.device.launch;
+            scatter = launch != null && launch.scatters() ? new java.util.Random(launch.seed != null ? launch.seed : 0L) : null;
             RobotConfig.Device intakeDevice = intake != null ? intake.device : intakeServo != null ? intakeServo.device : null;
             intakePart = intakeDevice == null ? null : cadPart(r, intakeDevice.name);
             launcherPart = launcher == null ? null : cadPart(r, launcher.device.name);
@@ -554,6 +558,13 @@ public final class GameElements {
         // The launch direction in the robot frame: forward unless the launcher says otherwise
         // (a shooter that throws over the robot's back has yaw 180).
         double yaw = launch != null && launch.yawDeg != null ? Math.toRadians(launch.yawDeg) : 0;
+        if (r.scatter != null) {
+            // Shot-to-shot variation (each ball's size, firmness and seams, how the gate lets it go):
+            // drawn per shot, from the launcher's own seeded sequence.
+            speed *= Math.max(0, 1 + launch.speedSd * r.scatter.nextGaussian());
+            elev += Math.toRadians(launch.angleSdDeg * r.scatter.nextGaussian());
+            yaw += Math.toRadians(launch.yawSdDeg * r.scatter.nextGaussian());
+        }
         double[] dir = {Math.cos(elev) * Math.cos(yaw), Math.cos(elev) * Math.sin(yaw), Math.sin(elev)};
         RobotConfig.Chassis c = rig.config.chassis;
         double top = c.groundClearanceM + c.frameHeightM;
@@ -574,6 +585,10 @@ public final class GameElements {
         DVector3C rv = rig.body.chassis.getLinearVel();
         free(b, p.get0(), p.get1(), p.get2(), v.get0() + rv.get0(), v.get1() + rv.get1(), v.get2() + rv.get2());
         passThrough(b, rig);
+        // A launcher described by a launch object pays for the throw: the ball's motion, and its
+        // spin as it rolls off the hood (a thin shell: 2/3 m v^2 / 2 more), slow the flywheel by
+        // as much as its inertia says. (Robot files without one throw as they always have.)
+        if (launch != null) r.launcher.takeEnergy(0.5 * b.mass * speed * speed * (1 + 2.0 / 3.0));
         r.sinceFeed = 0;
         r.launched++;
     }
