@@ -619,8 +619,9 @@ too, as the hub's do. A pod has no name of its own in the Driver Station configu
 { "type": "odometry_pod", "encoder_port": "backRight", "x_m": -0.038, "y_m": 0.0, "yaw_deg": 90 }
 ```
 
-Motor models come from vendor datasheets: goBILDA 5203 (all ratios), REV HD Hex (spur and
-UltraPlanetary), REV Core Hex, NeveRest, TETRIX. If you mount a sensor differently from what
+Motor models come from vendor datasheets: goBILDA 5203 (all ratios), REV HD Hex (bare `1:1`,
+spur, and UltraPlanetary with one cartridge or two: `9:1`, `12:1`, `15:1`, `16:1`, `20:1`, `25:1`),
+REV Core Hex, NeveRest, TETRIX. If you mount a sensor differently from what
 your code assumes (for example the IMU orientation or the Pinpoint pod offsets), the readings
 are wrong in the same way they would be on the robot.
 
