@@ -423,6 +423,7 @@ public final class RobotBody {
         wm.mu = mu;
         wm.mu2 = tractionDir == null ? mu : mu2;
         wm.owner = this;
+        if (cadWheel != null && cadWheel.wheelWidth > 0.005) wm.wheelHalfWidth = cadWheel.wheelWidth / 2;
         world.register(w.geom, wm, PhysicsWorld.CAT_WHEEL, PhysicsWorld.CAT_GROUND | PhysicsWorld.CAT_STATIC
                 | PhysicsWorld.CAT_BALL | PhysicsWorld.CAT_CHASSIS | PhysicsWorld.CAT_WHEEL);
         w.hinge = OdeHelper.createHingeJoint(world.world);

@@ -814,6 +814,10 @@ such as `package://robot/meshes/arm.stl` are looked up next to the URDF and in i
   holding the robot up off its wheels, so such a piece is cut along whichever side leaves the
   smallest halves (a ramp comes apart along its slope), or gets a square box once it can't be cut
   further. Moving parts (links) are fitted the same way.
+- **Drive wheels** roll where the CAD has them. The simulator's wheel is a sphere as wide as it is
+  tall, so it reaches past a wheel that sits inside the frame; it touches walls, field structures
+  and balls only across the real wheel's width, so a robot placed with its side against a wall
+  stays there.
 - **Odometry wheels** (round wheels on the floor named like *odometry*, *dead*, *tracking* or
   *encoder*, or much smaller than the drive wheels) are drawn and weighed with the chassis but
   don't collide. Real pods are sprung, so in the CAD their wheels stick out a little under the

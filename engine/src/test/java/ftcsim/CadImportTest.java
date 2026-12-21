@@ -1195,6 +1195,32 @@ class CadImportTest {
     }
 
     @Test
+    void cadWheelsInsideTheFrameDontPushTheRobotOffAWall(@TempDir Path dir) throws Exception {
+        // A 400 mm frame on 104 mm wheels 350 mm apart: the wheels sit inside its sides, but their
+        // spheres (as wide as they are tall) reach 27 mm past them. Placed with its side against
+        // the wall, the robot stays where it is, as the real one would.
+        List<MeshPart> parts = new ArrayList<>();
+        parts.add(part("Robot/Drivetrain/Plate", 0, 0, 0.06, 0.40, 0.40, 0.01));
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                parts.add(wheel("Robot/Drivetrain/104mm Mecanum Wheel", 0.052, 0.038, new double[]{sx * 0.168, sy * 0.175, 0.052}, true));
+            }
+        }
+        RobotConfig cfg = stepRobot(dir, "inside", parts, "{ \"file\": \"FILE\", \"forward\": \"+x\", \"up\": \"+z\" }");
+        FieldModel field = FieldModel.loadBiobuzz();
+        Latency.commandNanos = 0;
+        Latency.i2cNanos = 0;
+        RobotRig rig = new RobotRig(cfg, new PhysicsWorld(field));
+        double y = -field.half + 0.2015;   // the frame's side 1.5 mm from the wall
+        rig.place(-0.4, y, 0);
+        double y0 = rig.body.robotTransform()[10];
+        for (int i = 0; i < 500; i++) rig.step(DT);
+        double moved = rig.body.robotTransform()[10] - y0;
+        System.out.printf("CAD wheels against the wall: moved %.1f mm%n", moved * 1000);
+        assertEquals(0, moved, 0.002, "stays against the wall");
+    }
+
+    @Test
     void aWedgeOnTheFloorGetsBoxesThatStayAboveIt() {
         // A ramp: flat underneath 6 mm up, rising from 6 to 75 mm over 186 mm, 225 mm wide. Its
         // smallest box is tilted, with a corner 20 mm under the floor, which held a robot up off

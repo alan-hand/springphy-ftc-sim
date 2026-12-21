@@ -45,6 +45,11 @@ public final class PhysicsWorld {
         public double[] wheelTractionDir;
         /** For wheels: the chassis whose frame {@link #wheelTractionDir} is in. */
         public DBody tractionFrame;
+        /**
+         * For wheels from CAD: half the real wheel's width. The wheel touches walls and field
+         * structures only across that width (NaN: anywhere on its sphere).
+         */
+        public double wheelHalfWidth = Double.NaN;
         public double mu = 0.5;
         public double mu2 = 0.5;
         public double bounce = 0.05;
@@ -280,6 +285,7 @@ public final class PhysicsWorld {
         List<ChassisContact> on2 = "chassis".equals(m2.kind) ? chassisContacts.get(b2) : null;
         for (int i = 0; i < n; i++) {
             DContact c = contacts.get(i);
+            if (besideTheWheel(c, g1, m1, m2) || besideTheWheel(c, g2, m2, m1)) continue;
             configureSurface(c, g1, m1, m2);
             DContactJoint joint = OdeHelper.createContactJoint(world, contactGroup, c);
             joint.attach(b1, b2);
@@ -290,6 +296,20 @@ public final class PhysicsWorld {
                 if (on2 != null) on2.add(cc);
             }
         }
+    }
+
+    /**
+     * Whether a contact of a CAD wheel ({@code g}, {@code m}) with something other than the floor
+     * lies beside the real wheel: on its sphere, further along the axle than the wheel's own half
+     * width. A drive wheel is a sphere as wide as it is tall, so a wheel that sits inside the frame
+     * would otherwise reach past the robot's side and run into a wall the frame stops at first.
+     */
+    private static boolean besideTheWheel(DContact c, DGeom g, Material m, Material other) {
+        if (!"wheel".equals(m.kind) || Double.isNaN(m.wheelHalfWidth) || "ground".equals(other.kind) || m.tractionFrame == null) return false;
+        DMatrix3C r = m.tractionFrame.getRotation();   // the axle is the chassis's y axis
+        DVector3C w = g.getBody().getPosition(), p = c.geom.pos;
+        double along = (p.get0() - w.get0()) * r.get01() + (p.get1() - w.get1()) * r.get11() + (p.get2() - w.get2()) * r.get21();
+        return Math.abs(along) > m.wheelHalfWidth + 0.001;
     }
 
     /** Whether {@code stop} is a robot stop and {@code other} is not a robot's chassis body. */
