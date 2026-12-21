@@ -153,7 +153,7 @@ public final class ModelBuilder {
         Map<Integer, RobotModel.Group> owner = new HashMap<>();
         for (int i = 0; i < raw.size(); i++) {
             for (Map.Entry<RobotModel.Group, RobotConfig.CadLink> e : linkCfg.entrySet()) {
-                if (matchesAny(raw.get(i).path(), linkParts(e.getValue()))) {
+                if (matchesAny(raw.get(i).path(), linkParts(e.getValue())) && within(raw.get(i), e.getValue())) {
                     owner.put(i, e.getKey());
                     break;
                 }
@@ -161,7 +161,8 @@ public final class ModelBuilder {
         }
         for (Map.Entry<RobotModel.Group, RobotConfig.CadLink> e : linkCfg.entrySet()) {
             if (!owner.containsValue(e.getKey())) {
-                throw new IllegalArgumentException("cad link " + e.getKey().name + ": no part matches " + linkParts(e.getValue()));
+                throw new IllegalArgumentException("cad link " + e.getKey().name + ": no part matches " + linkParts(e.getValue())
+                        + (e.getValue().withinMm == null ? "" : " within_mm"));
             }
         }
         List<Integer> free = new ArrayList<>();
@@ -300,6 +301,20 @@ public final class ModelBuilder {
             for (MeshPart p : g.parts) if (g.collides(p)) addBoxes(target, p);
         }
         return finish(fileName, parts.size());
+    }
+
+    /** Whether a part (CAD coordinates) has its middle in the link's within_mm box, if it has one. */
+    private static boolean within(MeshPart p, RobotConfig.CadLink l) {
+        if (l.withinMm == null) return true;
+        if (l.withinMm.length != 2 || l.withinMm[0] == null || l.withinMm[1] == null || l.withinMm[0].length != 3 || l.withinMm[1].length != 3) {
+            throw new IllegalArgumentException("cad link " + l.name + ": within_mm needs two corners, [[x, y, z], [x, y, z]]");
+        }
+        double[] c = centerOf(p.bounds());
+        for (int k = 0; k < 3; k++) {
+            double lo = Math.min(l.withinMm[0][k], l.withinMm[1][k]) * 0.001, hi = Math.max(l.withinMm[0][k], l.withinMm[1][k]) * 0.001;
+            if (c[k] < lo || c[k] > hi) return false;
+        }
+        return true;
     }
 
     /** The parts of a STEP link: its name patterns, or the parts and sub-assemblies called its name. */

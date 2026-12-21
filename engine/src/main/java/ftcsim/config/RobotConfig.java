@@ -85,6 +85,12 @@ public final class RobotConfig {
          * Default: the parts or sub-assembly called {@link #name}.
          */
         public List<String> parts = new ArrayList<>();
+        /**
+         * STEP: only the parts matched by {@link #parts} whose middle is in this box, two corners in
+         * CAD coordinates (mm): for parts named alike in different places (the same wheel on two
+         * shafts, a Part Studio's "Part 1" here and there). Default: wherever they are.
+         */
+        public double[][] withinMm;
         /** STEP: the link this one is mounted on ("base" = the chassis). */
         public String parent = "base";
         /**

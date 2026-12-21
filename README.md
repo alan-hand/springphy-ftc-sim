@@ -762,6 +762,7 @@ else is optional.
 |---|---|
 | `name` | the link's name, which other links use for `parent` and `mimic` |
 | `parts` | name patterns of its parts. A pattern matches a part's name or the name of any assembly it is in, so `"Arm Assembly"` takes a whole sub-assembly. `*` and `?` are wildcards; case doesn't matter. Default: the parts and sub-assemblies called `name` |
+| `within_mm` | only the parts `parts` matches whose middle is in this box, two corners in CAD coordinates: `[[x, y, z], [x, y, z]]` (mm). For parts named alike in different places, such as the same wheel on two shafts or a Part Studio's *Part 1* in two sub-assemblies |
 | `joint` | `revolute` (an arm, a hood, a wrist, a claw finger), `prismatic` (a slide stage) or `continuous` (a roller, a flywheel, a feeder wheel). Default: `continuous` for a `roller` or `flywheel` motor and a CR servo, otherwise `revolute` |
 | `axis_part` | the shaft, rail or servo spline the link moves on. The axis is that part's long axis (a shaft, a rail) or its short axis (a disk, a servo horn). Or give the axis as `axis_point_mm` and `axis_dir`, in CAD coordinates. Default: a round part named like a shaft, axle, pivot or hinge in the link or touching it; a roller's own round part; a slide's longest side |
 | `device` | the motor, servo or CR servo that drives it |

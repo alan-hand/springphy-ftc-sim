@@ -184,7 +184,12 @@ class CadImportTest {
      * footprint (z up, +x forward), plus {@code more}: the robot file's numbers become the CAD's.
      */
     private static RobotModel mecanumWith(RobotConfig cfg, List<MeshPart> more) {
+        return mecanumWith(cfg, more, List.of());
+    }
+
+    private static RobotModel mecanumWith(RobotConfig cfg, List<MeshPart> more, List<RobotConfig.CadLink> links) {
         cfg.cad = new RobotConfig.Cad();
+        cfg.cad.links = new ArrayList<>(links);
         cfg.cad.file = "test.step";
         cfg.cad.forward = "+x";
         cfg.cad.up = "+z";
@@ -200,6 +205,37 @@ class CadImportTest {
         ModelBuilder.applyTo(cfg, m);
         for (String n : m.notes) System.out.println("  note: " + n);
         return m;
+    }
+
+    @Test
+    void withinMmPicksOneOfTwoPartsNamedAlike() throws Exception {
+        // The same wheel on two shafts: the intake's at the front, a feeder's up inside the robot.
+        RobotConfig cfg = RobotConfig.load(Path.of("robots/mecanum.json"), false);
+        RobotConfig.CadLink roller = new RobotConfig.CadLink();
+        roller.name = "intake roller";
+        roller.parts = List.of("Gecko Wheel");
+        roller.withinMm = new double[][]{{150, -300, 0}, {400, 300, 150}};
+        roller.joint = "continuous";
+        roller.device = "intake";
+        List<MeshPart> geckos = List.of(
+                wheel("Robot/Gecko Wheel", 0.024, 0.016, new double[]{0.25, 0.0, 0.07}, true),
+                wheel("Robot/Gecko Wheel", 0.024, 0.016, new double[]{0.0, 0.0, 0.20}, true));
+        RobotModel m = mecanumWith(cfg, geckos, List.of(roller));
+        RobotModel.Group g = m.group("intake roller");
+        assertEquals(1, g.parts.size(), "only the gecko in the box");
+        double[] b = g.bounds();
+        assertTrue((b[0] + b[3]) / 2 > 0.15, "the front one: " + (b[0] + b[3]) / 2);
+        assertEquals(1, m.base().parts.stream().filter(p -> p.path().contains("Gecko")).count(), "the feeder's stays with the chassis");
+
+        RobotConfig nowhere = RobotConfig.load(Path.of("robots/mecanum.json"), false);
+        RobotConfig.CadLink none = new RobotConfig.CadLink();
+        none.name = "intake roller";
+        none.parts = List.of("Gecko Wheel");
+        none.withinMm = new double[][]{{-400, -300, 300}, {400, 300, 400}};
+        none.joint = "continuous";
+        none.device = "intake";
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> mecanumWith(nowhere, geckos, List.of(none)));
+        assertTrue(e.getMessage().contains("within_mm"), e.getMessage());
     }
 
     @Test
