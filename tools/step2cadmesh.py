@@ -40,9 +40,9 @@ from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Quantity import Quantity_Color
 from OCP.STEPCAFControl import STEPCAFControl_Reader
-from OCP.TCollection import TCollection_ExtendedString
+from OCP.TCollection import TCollection_AsciiString, TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
-from OCP.TDF import TDF_Label
+from OCP.TDF import TDF_Label, TDF_Tool
 try:
     from OCP.TDF import TDF_LabelSequence
 except ImportError:   # OCP 8 names it after NCollection_Sequence
@@ -126,6 +126,50 @@ def part_color(own, face_triangles):
     return best or DEFAULT_COLOR
 
 
+def entry(label):
+    """A label's entry ("0:1:1:643"), which names it within its document."""
+    s = TCollection_AsciiString()
+    TDF_Tool.Entry_s(label, s)
+    return s.ToCString()
+
+
+def solids_of(shape):
+    out = []
+    exp = TopExp_Explorer(shape, TopAbs_SOLID)
+    while exp.More():
+        out.append(exp.Current())
+        exp.Next()
+    return out
+
+
+def body_names(shapes, reader):
+    """
+    The names the STEP file gives the solid bodies of its multi-body parts: label entry -> one name
+    (or "") per body, in the order solids_of lists them. Onshape exports the parts of a document's
+    own Part Studio as one unnamed part (a compound) whose bodies carry the part names, so without
+    these a Part Studio's parts would all be called the same.
+    """
+    found = {}
+    tr = reader.Reader().WS().TransferReader()
+    labels = TDF_LabelSequence()
+    shapes.GetShapes(labels)
+    for i in range(1, labels.Length() + 1):
+        label = labels.Value(i)
+        if shapes.IsAssembly_s(label):
+            continue
+        solids = solids_of(shapes.GetShape_s(label))
+        if len(solids) < 2:
+            continue
+        names = []
+        for solid in solids:
+            item = tr.EntityFromShapeResult(solid, 1)
+            name = item.Name().ToCString() if item is not None and hasattr(item, "Name") else ""
+            names.append(name.strip())
+        if any(names):
+            found[entry(label)] = names
+    return found
+
+
 def release_memory():
     """Hands memory freed by OpenCascade back to the system where the C library can (Linux)."""
     gc.collect()
@@ -154,11 +198,12 @@ def main():
         sys.exit("OpenCascade could not read it as a STEP file")
     if not reader.Transfer(doc):
         sys.exit("OpenCascade could not build the shapes in the STEP file")
+    shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+    bodies = body_names(shapes, reader)
     # The STEP file's entities aren't needed once its shapes are built. Letting them go before
     # meshing roughly halves the memory a big assembly needs (a 190 MB export: 1.6 GB -> 0.9 GB).
     del reader
     release_memory()
-    shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     colors = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
     print(f"  read in {time.time() - t0:.0f} s", flush=True)
 
@@ -237,13 +282,16 @@ def main():
         # Instances of one part share its faces; OpenCascade meshes them once and skips them after.
         BRepMesh_IncrementalMesh(shape, deflection, False, ANGULAR_RAD, True)
         # A part made of several solid bodies becomes one part per body, as in the browser converter.
-        solids = []
-        exp = TopExp_Explorer(shape, TopAbs_SOLID)
-        while exp.More():
-            solids.append(exp.Current())
-            exp.Next()
-        for piece in (solids if len(solids) > 1 else [shape]):
-            add_part(here, color, piece, loc)
+        # A body with a name of its own (one of an Onshape Part Studio's parts) is a part of that
+        # name inside it.
+        solids = solids_of(shape)
+        if len(solids) <= 1:
+            add_part(here, color, shape, loc)
+            return
+        names = bodies.get(entry(label), [])
+        for k, piece in enumerate(solids):
+            own = names[k] if k < len(names) else ""
+            add_part(here + [own] if own and (not here or own != here[-1]) else here, color, piece, loc)
 
     print("Making triangles...", flush=True)
     for i in range(1, roots.Length() + 1):
