@@ -54,6 +54,20 @@ class RobotFileTest {
         assertTrue(m.contains("\"imu\" is used twice"), m);
     }
 
+    @Test
+    void anOdometryPodMustBePluggedIntoAMotorsEncoderPortOfItsOwn(@TempDir Path dir) throws Exception {
+        String pod = "{ \"type\": \"odometry_pod\", \"encoder_port\": \"%s\" },";
+        String m = refused(mecanumWith(dir, HOOD, String.format(pod, "hood") + HOOD));
+        assertTrue(m.contains("encoder_port must name the motor") && m.contains("front_left_drive") && m.contains("not \"hood\""), m);
+        m = refused(mecanumWith(dir, HOOD, String.format(pod, "intake") + String.format(pod, "intake") + HOOD));
+        assertTrue(m.contains("another odometry pod is plugged into intake's encoder port"), m);
+        m = refused(mecanumWith(dir, HOOD, "{ \"type\": \"odometry_pod\", \"encoder_port\": \"intake\", \"pod\": \"rev\" }," + HOOD));
+        assertTrue(m.contains("pod must be \"4bar\" or \"swingarm\"") && m.contains("ticks_per_mm"), m);
+        // A pod has no name of its own: its port's motor has the name robot code looks up.
+        RobotConfig ok = RobotConfig.load(mecanumWith(dir, HOOD, String.format(pod, "intake") + HOOD));
+        assertTrue(!ok.deviceNames().contains("intake's odometry pod") && ok.deviceNames().contains("intake"));
+    }
+
     private static final String INTAKE_MOTOR = "\"motor\": \"goBILDA 5203 1150rpm\", \"role\": \"intake\"";
 
     @Test

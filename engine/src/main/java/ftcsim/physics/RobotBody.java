@@ -224,8 +224,8 @@ public final class RobotBody {
                     Wheel rm = addWheel("right_middle", 0, -b, null, d.tractionMu, d.tractionMu, spec, gear);
                     Wheel lb = addWheel("left_back", -a, b, new double[]{1, 0}, d.tractionMu, d.rollerMu, spec, gear);
                     Wheel rb = addWheel("right_back", -a, -b, new double[]{1, 0}, d.tractionMu, d.rollerMu, spec, gear);
-                    drive(motorByName, config.driveMotorName("left"), spec, "left", gear, lf, lm, lb);
-                    drive(motorByName, config.driveMotorName("right"), spec, "right", gear, rf, rm, rb);
+                    drive(motorByName, "left", spec, "left", gear, lf, lm, lb);
+                    drive(motorByName, "right", spec, "right", gear, rf, rm, rb);
                     break;
                 }
                 case "tank4": {
@@ -235,10 +235,10 @@ public final class RobotBody {
                     Wheel lb = addWheel("left_back", -a, b, null, d.tractionMu, d.tractionMu, spec, gear);
                     Wheel rb = addWheel("right_back", -a, -b, null, d.tractionMu, d.tractionMu, spec, gear);
                     {
-                        drive(motorByName, config.driveMotorName("front_left"), spec, "left", gear, lf);
-                        drive(motorByName, config.driveMotorName("back_left"), spec, "left", gear, lb);
-                        drive(motorByName, config.driveMotorName("front_right"), spec, "right", gear, rf);
-                        drive(motorByName, config.driveMotorName("back_right"), spec, "right", gear, rb);
+                        drive(motorByName, "front_left", spec, "left", gear, lf);
+                        drive(motorByName, "back_left", spec, "left", gear, lb);
+                        drive(motorByName, "front_right", spec, "right", gear, rf);
+                        drive(motorByName, "back_right", spec, "right", gear, rb);
                     }
                     break;
                 }
@@ -249,10 +249,10 @@ public final class RobotBody {
                     Wheel fr = addWheel("front_right", a, -b, new double[]{s, s}, d.tractionMu, d.rollerMu, spec, gear);
                     Wheel bl = addWheel("back_left", -a, b, new double[]{s, s}, d.tractionMu, d.rollerMu, spec, gear);
                     Wheel br = addWheel("back_right", -a, -b, new double[]{s, -s}, d.tractionMu, d.rollerMu, spec, gear);
-                    drive(motorByName, config.driveMotorName("front_left"), spec, "left", gear, fl);
-                    drive(motorByName, config.driveMotorName("back_left"), spec, "left", gear, bl);
-                    drive(motorByName, config.driveMotorName("front_right"), spec, "right", gear, fr);
-                    drive(motorByName, config.driveMotorName("back_right"), spec, "right", gear, br);
+                    drive(motorByName, "front_left", spec, "left", gear, fl);
+                    drive(motorByName, "back_left", spec, "left", gear, bl);
+                    drive(motorByName, "front_right", spec, "right", gear, fr);
+                    drive(motorByName, "back_right", spec, "right", gear, br);
                 }
             }
             // A motor that drives several wheels (a chain) has one rotor: its wheels share its inertia.
@@ -445,8 +445,9 @@ public final class RobotBody {
         w.body.setMass(m);
     }
 
-    private void drive(java.util.function.Function<String, MotorUnit> motorByName, String name, MotorModels.Spec spec,
+    private void drive(java.util.function.Function<String, MotorUnit> motorByName, String key, MotorModels.Spec spec,
                        String side, double gear, Wheel... driven) {
+        String name = config.driveMotorName(key);
         if (name == null) return;
         MotorUnit mu = motorByName.apply(name);
         for (DriveMotor dm : driveMotors) {
@@ -455,7 +456,7 @@ public final class RobotBody {
                 return;
             }
         }
-        int sign = side.equals(config.drive.mirroredSide()) ? -1 : 1;
+        int sign = config.drive.mirrored(key, side) ? -1 : 1;
         DriveMotor dm = new DriveMotor(mu, sign, gear);
         for (Wheel w : driven) dm.wheels.add(w);
         driveMotors.add(dm);

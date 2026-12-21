@@ -155,11 +155,22 @@ public final class RobotConfig {
         public String mirroredSide;
         /** Older files: true is {@code "mirrored_side": "left"}, false is "none". */
         public boolean leftSideMirrored = true;
+        /**
+         * The drive motors mounted mirrored, by their keys in {@link #motors} ("front_right",
+         * "back_left"...), for a robot whose mirrored motors aren't one side's: a drivetrain whose
+         * code reverses two diagonal motors, say. Given, it decides instead of {@link #mirroredSide}.
+         */
+        public List<String> mirroredMotors;
 
         /** The mirrored side, "left", "right" or "none". */
         public String mirroredSide() {
             if (mirroredSide == null) return leftSideMirrored ? "left" : "none";
             return mirroredSide.trim().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        /** Whether the motor at {@code key} (on {@code side}) is mounted mirrored: FORWARD power rolls its wheels backward. */
+        public boolean mirrored(String key, String side) {
+            return mirroredMotors != null ? mirroredMotors.contains(key) : side.equals(mirroredSide());
         }
         public double tractionMu = 0.9;
         public double rollerMu = 0.04;
@@ -193,6 +204,19 @@ public final class RobotConfig {
         public Double xPodOffsetMm;
         public Double yPodOffsetMm;
         public String pod = "4bar";
+        // odometry_pod: a dead wheel whose encoder is plugged into the encoder port of this motor
+        // (a drive motor or a motor device): the motor's position and velocity are the pod's
+        // ticks. Mounted at x_m, y_m; yaw_deg is the direction of travel its count goes up for
+        // (0 forward, 90 left, 180 backward). ticks_per_mm: default from pod ("4bar" or "swingarm").
+        public String encoderPort;
+        public Double ticksPerMm;
+
+        /** An odometry pod's encoder ticks per mm its wheel rolls. */
+        public double podTicksPerMm() {
+            if (ticksPerMm != null) return ticksPerMm;
+            return "swingarm".equalsIgnoreCase(pod) ? ftcsim.hal.PinpointBackend.SWINGARM_TICKS_PER_MM
+                    : ftcsim.hal.PinpointBackend.FOUR_BAR_TICKS_PER_MM;
+        }
 
         public double xPodOffset() {
             return xPodOffsetMm != null ? xPodOffsetMm : -84;
@@ -348,6 +372,8 @@ public final class RobotConfig {
         }
         for (int i = 0; i < devices.size(); i++) {
             Device d = devices.get(i);
+            // An odometry pod has no name of its own in the Driver Station configuration: its port's motor has.
+            if (d != null && "odometry_pod".equals(d.type) && d.name == null && d.encoderPort != null) d.name = d.encoderPort + "'s odometry pod";
             if (d == null || d.type == null || d.name == null) {
                 throw new IllegalArgumentException("devices[" + i + "]: every device needs a type and a name");
             }
@@ -375,6 +401,7 @@ public final class RobotConfig {
         }
         validateDriveMotors();
         validateUniqueNames();
+        validateOdometryPods();
         validateImu();
         validateStart();
         motorModel("drive.motor", drive.motor);
@@ -478,6 +505,50 @@ public final class RobotConfig {
                 throw new IllegalArgumentException("drive.motors: \"" + motor + "\" drives wheels on both sides");
             }
         }
+        if (drive.mirroredMotors != null) {
+            if (drive.mirroredSide != null) {
+                throw new IllegalArgumentException("drive: give mirrored_side or mirrored_motors, not both");
+            }
+            for (String key : drive.mirroredMotors) {
+                if (key == null || !sides.containsKey(key)) {
+                    throw new IllegalArgumentException("drive.mirrored_motors: \"" + key + "\" isn't one of "
+                            + String.join(", ", new java.util.TreeSet<>(sides.keySet())));
+                }
+            }
+            java.util.Map<String, Boolean> mirroredByMotor = new java.util.HashMap<>();
+            for (String key : sides.keySet()) {
+                boolean mirrored = drive.mirroredMotors.contains(key);
+                Boolean before = mirroredByMotor.put(driveMotorName(key), mirrored);
+                if (before != null && before != mirrored) {
+                    throw new IllegalArgumentException("drive.mirrored_motors: \"" + driveMotorName(key)
+                            + "\" drives several wheels, so list all their keys or none");
+                }
+            }
+        }
+    }
+
+    /** Each odometry pod is plugged into a motor's encoder port, at most one to a port, and has a known pod type. */
+    private void validateOdometryPods() {
+        java.util.Set<String> motorNames = new java.util.TreeSet<>();
+        for (java.util.Map.Entry<String, com.google.gson.JsonElement> e : drive.motors.entrySet()) motorNames.add(e.getValue().getAsString());
+        for (Device d : devices) if ("motor".equals(d.type)) motorNames.add(d.name);
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (Device d : devices) {
+            if (!"odometry_pod".equals(d.type)) continue;
+            if (d.encoderPort == null || !motorNames.contains(d.encoderPort)) {
+                throw new IllegalArgumentException("device " + d.name + ": encoder_port must name the motor whose encoder port the pod is plugged into, one of "
+                        + String.join(", ", motorNames) + (d.encoderPort == null ? "" : "; not \"" + d.encoderPort + "\""));
+            }
+            if (!used.add(d.encoderPort)) {
+                throw new IllegalArgumentException("device " + d.name + ": another odometry pod is plugged into " + d.encoderPort + "'s encoder port");
+            }
+            if (d.ticksPerMm == null && !"4bar".equalsIgnoreCase(d.pod) && !"swingarm".equalsIgnoreCase(d.pod)) {
+                throw new IllegalArgumentException("device " + d.name + ": pod must be \"4bar\" or \"swingarm\" (goBILDA's), or give ticks_per_mm");
+            }
+            if (d.ticksPerMm != null && !(d.ticksPerMm > 0)) {
+                throw new IllegalArgumentException("device " + d.name + ": ticks_per_mm must be positive");
+            }
+        }
     }
 
     /**
@@ -493,6 +564,7 @@ public final class RobotConfig {
         }
         claimName(owner, imu.name, "imu.name");
         for (Device d : devices) {
+            if ("odometry_pod".equals(d.type)) continue;   // not in the hardware map: its port's motor is
             claimName(owner, d.name, "a " + d.type + " in devices");
             if (d.aliases != null) for (String a : d.aliases) claimName(owner, a, "the aliases of " + d.name);
         }
@@ -516,6 +588,7 @@ public final class RobotConfig {
         for (java.util.Map.Entry<String, com.google.gson.JsonElement> e : drive.motors.entrySet()) names.add(e.getValue().getAsString());
         names.add(imu.name);
         for (Device d : devices) {
+            if ("odometry_pod".equals(d.type)) continue;
             names.add(d.name);
             names.addAll(d.aliases);
         }

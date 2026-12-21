@@ -580,9 +580,9 @@ Main fields (meters and degrees; robot frame +x forward, +y left, +z up):
 | Section | What it sets |
 |---|---|
 | `chassis` | size, mass, color |
-| `drive` | `type` (`mecanum`, `tank`, `tank4`), wheel diameter, wheelbase, track width, `motor` model, external gear ratio, motor names, `mirrored_side`, grip |
+| `drive` | `type` (`mecanum`, `tank`, `tank4`), wheel diameter, wheelbase, track width, `motor` model, external gear ratio, motor names, `mirrored_side` or `mirrored_motors`, grip |
 | `imu` | name and how the Control Hub is mounted (`logo`, `usb`, same words as `RevHubOrientationOnRobot`) |
-| `devices` | `motor` (with a `load`: `roller`, `flywheel`, `arm` with gravity and hard stops, `slide`), `servo`, `crservo`, `pinpoint` (pod offsets, pod type), `otos`, `distance`, `color`, `touch`, `digital_touch`, `analog` (`volts`, or `encoder_of` a servo or motor, read as 0–3.3 V per turn), `led`, `blinkin`, `webcam` (`model`: `Logitech C920` (default), `C270`, `C310`, `Microsoft LifeCam HD-3000`, `goBILDA USB Camera`, `Arducam`; `fps`; `latency_ms`; plus `roll_deg` for a camera mounted turned); each with a mounting position (`x_m`, `y_m`, `z_m` from the floor under the robot's center, `yaw_deg`, `pitch_deg`) and an optional `role` (`intake`, `feeder`, `launcher`, `hood`) for the game pieces and the 3D model; an intake can set `intake_direction` (`"forward"`, the default, or `"reverse"`) |
+| `devices` | `motor` (with a `load`: `roller`, `flywheel`, `arm` with gravity and hard stops, `slide`), `servo`, `crservo`, `pinpoint` (pod offsets, pod type), `odometry_pod` (a dead wheel on a motor's encoder port, below), `otos`, `distance`, `color`, `touch`, `digital_touch`, `analog` (`volts`, or `encoder_of` a servo or motor, read as 0–3.3 V per turn), `led`, `blinkin`, `webcam` (`model`: `Logitech C920` (default), `C270`, `C310`, `Microsoft LifeCam HD-3000`, `goBILDA USB Camera`, `Arducam`; `fps`; `latency_ms`; plus `roll_deg` for a camera mounted turned); each with a mounting position (`x_m`, `y_m`, `z_m` from the floor under the robot's center, `yaw_deg`, `pitch_deg`) and an optional `role` (`intake`, `feeder`, `launcher`, `hood`) for the game pieces and the 3D model; an intake can set `intake_direction` (`"forward"`, the default, or `"reverse"`) |
 | `io` | simulated bus latency (default 1 ms per hub command, 2.5 ms per I2C read) |
 | `start` | optional starting pose instead of the season's spot, per season: `{"biobuzz": [x, y, heading]}`; a plain `[x, y, heading]` is a BIOBUZZ spot |
 | `held_m` | optional: where the balls the robot holds are drawn, in the order it took them in (the first is launched first): `[[forward, left, height], ...]` in meters from the floor under the robot's center, the height being the surface a ball rests on (its floor plate, say). Without it, held balls are drawn in a row rising backward from the front of the chassis's top. It only moves the drawing: picking up, holding and launching are the same |
@@ -598,7 +598,26 @@ positive power rolls those wheels backward: `"left"` (the default, as in the FTC
 `"right"` or `"none"`. It is the side your code calls `setDirection(DcMotor.Direction.REVERSE)`
 on. If your code reverses the right motors, set `"mirrored_side": "right"`; then your TeamCode
 drives the simulated robot the same way it drives the real one, with no changes. Older robot
-files say `"left_side_mirrored": true` (left) or `false` (none), which still works.
+files say `"left_side_mirrored": true` (left) or `false` (none), which still works. When the
+motors your code reverses aren't one side's (two diagonal ones, say, as a Pedro Pathing
+`MecanumConfig` can set each motor's direction), list them by their keys in `drive.motors`
+instead: `"mirrored_motors": ["front_right", "back_left"]`.
+
+**Odometry pods without a Pinpoint.** Dead wheels whose encoders are plugged into motor ports (as
+Road Runner's and Pedro Pathing's two- and three-wheel localizers read them) are `odometry_pod`
+devices: `encoder_port` names the motor whose port the pod is plugged into (a drive motor or
+another motor); `x_m`, `y_m` say where its wheel touches the floor; and `yaw_deg` is the direction
+of travel its count goes up for (0 forward, 90 left, 180 backward: a forward pod that counts down
+as the robot drives forward). `pod` is `"4bar"` (goBILDA's 4-bar pod, the default: 32 mm wheel,
+2000 ticks a turn) or `"swingarm"` (48 mm), or `ticks_per_mm` gives another. That motor's
+`getCurrentPosition()` and `getVelocity()` then read the pod, as on the robot, while the motor
+still drives its wheel or mechanism; its `RUN_USING_ENCODER` and `RUN_TO_POSITION` follow the pod
+too, as the hub's do. A pod has no name of its own in the Driver Station configuration.
+
+```json
+{ "type": "odometry_pod", "encoder_port": "frontRight", "x_m": 0.0, "y_m": 0.191, "yaw_deg": 180 },
+{ "type": "odometry_pod", "encoder_port": "backRight", "x_m": -0.038, "y_m": 0.0, "yaw_deg": 90 }
+```
 
 Motor models come from vendor datasheets: goBILDA 5203 (all ratios), REV HD Hex (spur and
 UltraPlanetary), REV Core Hex, NeveRest, TETRIX. If you mount a sensor differently from what
@@ -903,8 +922,12 @@ The suite includes:
 - `DrivetrainPhysicsTest`, `RestDriftTest`: speed, strafing and turning (each between a lower
   and an upper bound), RUN_TO_POSITION, wall contact, no drift at rest, and each hub's current
   sensor reading its own motors. A robot whose right motors are mirrored drives forward under code
-  that reverses its right side; `mirrored_side` takes left, right or none, and older files'
-  `left_side_mirrored` still works. A 2-motor `tank4` drives each side's wheels with one motor and
+  that reverses its right side, and one whose diagonal motors are mirrored (`mirrored_motors`) under
+  code that reverses those; `mirrored_side` takes left, right or none, and older files'
+  `left_side_mirrored` still works. Odometry pods on motors' encoder ports count what their wheel
+  rolls (2000 ticks per turn of a 4-bar pod's 32 mm wheel, down for a pod mounted to count down)
+  while the motor still drives, read through the motor's direction and reset with it, and count
+  their offset times the angle when the robot turns in place. A 2-motor `tank4` drives each side's wheels with one motor and
   one encoder, and wheels chained to a motor share its rotor; the battery sags when motors start
   and not while they brake; Reset puts an arm back at its start; a robot file that can't be built
   leaves nothing in the world, and a drive's type and motors are checked.
@@ -936,7 +959,8 @@ The suite includes:
   `WebcamSceneTest`: a webcam mounted low inside the frame sees past it, and a tag is its size
   whatever length its directions are given in.
 - `RobotFileTest`: a robot file's mistakes (a missing motor model, a bad IMU mounting or start,
-  two devices with one name, an intake direction) are reported naming the field and the file.
+  two devices with one name, an intake direction, an odometry pod on no motor's port or on one
+  another pod has) are reported naming the field and the file.
 - `SeasonsTest`: every season pack in `seasons/` loads and plays (its robot starts clear of the
   structures, its game pieces stay on the field). On DECODE: the ARTIFACTS are staged per section
   10.3.1, the GOAL AprilTags sit where FIRST's DECODE tag library puts them, ARTIFACTS dropped into
