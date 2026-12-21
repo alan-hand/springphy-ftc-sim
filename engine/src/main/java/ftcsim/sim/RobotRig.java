@@ -82,6 +82,7 @@ public final class RobotRig {
 
     private final ImuBackend imu;
     private final List<PinpointMount> pinpoints = new ArrayList<>();
+    private final List<PodMount> pods = new ArrayList<>();
     private final List<OtosMount> otoses = new ArrayList<>();
     private final List<RangeMount> ranges = new ArrayList<>();
     private final List<ColorMount> colors = new ArrayList<>();
@@ -97,6 +98,10 @@ public final class RobotRig {
     private double lastHeading = 0;
 
     record PinpointMount(RobotConfig.Device device, PinpointBackend backend) {
+    }
+
+    /** An odometry pod and the motor port whose encoder input it is plugged into. */
+    record PodMount(RobotConfig.Device device, MotorPort port) {
     }
 
     record OtosMount(RobotConfig.Device device, OtosBackend backend) {
@@ -171,6 +176,8 @@ public final class RobotRig {
                 case "otos":
                     otoses.add(new OtosMount(d, new OtosBackend()));
                     break;
+                case "odometry_pod":
+                    break;   // once every motor has its port, below
                 case "distance":
                     ranges.add(new RangeMount(d, new SensorBackends.Range()));
                     break;
@@ -199,6 +206,13 @@ public final class RobotRig {
                 default:
                     throw new IllegalArgumentException("Unknown device type \"" + d.type + "\" for " + d.name);
             }
+        }
+
+        for (RobotConfig.Device d : config.devices) {
+            if (!"odometry_pod".equals(d.type)) continue;
+            MotorUnit host = motors.get(d.encoderPort);
+            host.encoderPluggedElsewhere();
+            pods.add(new PodMount(d, host.port));
         }
 
         RevHubOrientationOnRobot mount = new RevHubOrientationOnRobot(
@@ -454,6 +468,16 @@ public final class RobotRig {
             double xPod = (v[0] - omega * xPodLeft) * dt * 1000;
             double yPod = (v[1] + omega * yPodForward) * dt * 1000;
             pm.backend.step(xPod, yPod, dHeading, dt);
+        }
+        for (PodMount pm : pods) {
+            // The pod's wheel rolls with the floor under it: the robot's velocity at the pod, along
+            // the direction its count goes up for. Its encoder counts on its motor port.
+            RobotConfig.Device d = pm.device;
+            double vx = v[0] - omega * d.yM, vy = v[1] + omega * d.xM;
+            double yaw = Math.toRadians(d.yawDeg);
+            double ticksPerSecond = (vx * Math.cos(yaw) + vy * Math.sin(yaw)) * 1000 * d.podTicksPerMm();
+            pm.port.rawTicks += ticksPerSecond * dt;
+            pm.port.velocityTicksPerSecond = ticksPerSecond;
         }
         for (OtosMount om : otoses) {
             RobotConfig.Device d = om.device;

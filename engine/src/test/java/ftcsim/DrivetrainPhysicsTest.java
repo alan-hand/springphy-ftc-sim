@@ -344,6 +344,102 @@ class DrivetrainPhysicsTest {
     }
 
     @Test
+    void aRobotWhoseDiagonalMotorsAreMirroredDrivesForwardWhenItsCodeReversesThem(@TempDir Path dir) throws Exception {
+        RobotRig rig = rig(RobotConfig.load(mecanumWith(dir, "\"mirrored_motors\": [\"front_right\", \"back_left\"],")));
+        // A drivetrain whose code reverses the front right and back left motors (Pedro Pathing's
+        // MecanumConfig lets each motor have its direction): forward is negative power at those ports.
+        port(rig, "front_left_drive").power = 1;
+        port(rig, "back_left_drive").power = -1;
+        port(rig, "front_right_drive").power = -1;
+        port(rig, "back_right_drive").power = 1;
+        run(rig, 1.0);
+        double[] v = rig.body.bodyVelocity();
+        System.out.printf("diagonal mirrored: v=(%.3f, %.3f) m/s, heading %.2f deg%n", v[0], v[1], Math.toDegrees(rig.body.heading()));
+        assertTrue(v[0] > 1.2, "should drive forward, got " + v[0]);
+        assertEquals(0, v[1], 0.05, "no sideways drift");
+        assertEquals(0, Math.toDegrees(rig.body.heading()), 1.0, "no turning");
+        // Each encoder counts its motor's own way: up on the motors mounted plainly, down on the mirrored ones.
+        assertTrue(port(rig, "front_left_drive").encoderPosition() > 1000 && port(rig, "back_right_drive").encoderPosition() > 1000);
+        assertTrue(port(rig, "front_right_drive").encoderPosition() < -1000 && port(rig, "back_left_drive").encoderPosition() < -1000);
+    }
+
+    @Test
+    void mirroredMotorsAreChecked(@TempDir Path dir) throws Exception {
+        String both = assertThrows(IllegalArgumentException.class, () -> RobotConfig.load(mecanumWith(dir,
+                "\"mirrored_side\": \"left\", \"mirrored_motors\": [\"front_left\"],"))).getMessage();
+        assertTrue(both.contains("mirrored_side or mirrored_motors"), both);
+        String unknown = assertThrows(IllegalArgumentException.class, () -> RobotConfig.load(mecanumWith(dir,
+                "\"mirrored_motors\": [\"front_left_drive\"],"))).getMessage();
+        assertTrue(unknown.contains("\"front_left_drive\" isn't one of back_left, back_right, front_left, front_right"), unknown);
+    }
+
+    /**
+     * robots/mecanum.json with two odometry pods plugged into motors' encoder ports, as a team
+     * using two dead wheels without a Pinpoint wires them: a forward pod on the front right drive
+     * motor's port, 0.19 m left of the center and counting down as the robot drives forward, and a
+     * strafe pod on the intake's port, 0.04 m behind the center and counting up as it moves left.
+     */
+    private static RobotRig withPods(Path dir) throws Exception {
+        String json = Files.readString(Path.of("robots/mecanum.json"));
+        String devices = "\"devices\": [";
+        assertTrue(json.contains(devices));
+        Path file = dir.resolve("pods.json");
+        Files.writeString(file, json.replace(devices, devices
+                + "{ \"type\": \"odometry_pod\", \"encoder_port\": \"front_right_drive\", \"x_m\": 0.05, \"y_m\": 0.19, \"yaw_deg\": 180 },"
+                + "{ \"type\": \"odometry_pod\", \"name\": \"strafe pod\", \"encoder_port\": \"intake\", \"x_m\": -0.04, \"y_m\": -0.1, \"yaw_deg\": 90, \"pod\": \"4bar\" },"));
+        return rig(RobotConfig.load(file));
+    }
+
+    private static final double FOUR_BAR_TICKS_PER_M = 2000 / (Math.PI * 0.032);
+
+    @Test
+    void anOdometryPodOnAMotorsEncoderPortCountsWhatItsWheelRolls(@TempDir Path dir) throws Exception {
+        RobotRig rig = withPods(dir);
+        HardwareMap map = rig.createHardwareMap(new HalSession());
+        com.qualcomm.robotcore.hardware.DcMotorEx forwardPod = map.get(com.qualcomm.robotcore.hardware.DcMotorEx.class, "front_right_drive");
+        com.qualcomm.robotcore.hardware.DcMotorEx strafePod = map.get(com.qualcomm.robotcore.hardware.DcMotorEx.class, "intake");
+        double x0 = rig.body.position().get0();
+        drive(rig, 0.6, 0.6, 0.6, 0.6);
+        port(rig, "intake").power = 1;   // the intake turns; its encoder port counts the pod, not the intake
+        run(rig, 0.6);
+        double vx = rig.body.bodyVelocity()[0];
+        double rolled = rig.body.position().get0() - x0;
+        System.out.printf("pods forward: rolled %.3f m, forward pod %d ticks (%.0f ticks/s at %.3f m/s), strafe pod %d ticks%n",
+                rolled, forwardPod.getCurrentPosition(), forwardPod.getVelocity(), vx, strafePod.getCurrentPosition());
+        assertTrue(rolled > 0.3, "the front right motor still drives its wheel: " + rolled);
+        assertEquals(-rolled * FOUR_BAR_TICKS_PER_M, forwardPod.getCurrentPosition(), 0.01 * rolled * FOUR_BAR_TICKS_PER_M,
+                "a goBILDA 4-bar pod: 2000 ticks per turn of its 32 mm wheel, counting down forward");
+        assertEquals(-vx * FOUR_BAR_TICKS_PER_M, forwardPod.getVelocity(), 0.02 * vx * FOUR_BAR_TICKS_PER_M);
+        assertEquals(0, strafePod.getCurrentPosition(), 0.01 * rolled * FOUR_BAR_TICKS_PER_M, "nothing sideways");
+
+        // As on the robot, the motor's direction flips what its port reads, and a reset zeroes the pod's count.
+        drive(rig, 0, 0, 0, 0);
+        run(rig, 0.5);
+        forwardPod.setDirection(com.qualcomm.robotcore.hardware.DcMotorSimple.Direction.REVERSE);
+        assertTrue(forwardPod.getCurrentPosition() > 0);
+        forwardPod.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+        assertEquals(0, forwardPod.getCurrentPosition(), 1);
+    }
+
+    @Test
+    void podsOffTheCenterCountWhenTheRobotTurnsInPlace(@TempDir Path dir) throws Exception {
+        RobotRig rig = withPods(dir);
+        double h0 = rig.body.heading();
+        drive(rig, -0.4, 0.4, -0.4, 0.4);   // counterclockwise
+        run(rig, 0.5);
+        drive(rig, 0, 0, 0, 0);
+        run(rig, 0.5);
+        double turned = rig.body.heading() - h0;
+        int forward = port(rig, "front_right_drive").encoderPosition(), strafe = port(rig, "intake").encoderPosition();
+        System.out.printf("pods turning %.1f deg: forward pod %d ticks, strafe pod %d ticks%n", Math.toDegrees(turned), forward, strafe);
+        assertTrue(turned > 0.5, "turned " + turned);
+        // A pod 0.19 m left of the center rolls backward 0.19 m per radian (counting up, as it
+        // counts down forward); one 0.04 m behind it rolls right 0.04 m per radian.
+        assertEquals(0.19 * turned * FOUR_BAR_TICKS_PER_M, forward, 0.05 * 0.19 * turned * FOUR_BAR_TICKS_PER_M);
+        assertEquals(-0.04 * turned * FOUR_BAR_TICKS_PER_M, strafe, 0.1 * 0.04 * turned * FOUR_BAR_TICKS_PER_M);
+    }
+
+    @Test
     void olderRobotFilesStillSayWhichSideIsMirrored(@TempDir Path dir) throws Exception {
         assertEquals("left", RobotConfig.load(mecanumWith(dir, "")).drive.mirroredSide(), "default");
         assertEquals("left", RobotConfig.load(mecanumWith(dir, "\"left_side_mirrored\": true,")).drive.mirroredSide());

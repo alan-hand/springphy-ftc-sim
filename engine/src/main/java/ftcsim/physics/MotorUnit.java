@@ -25,6 +25,12 @@ public final class MotorUnit {
     private int seenModeGeneration = -1;
     private double lastCurrent = 0;
     private double lastBatteryCurrent = 0;
+    /**
+     * Something else is plugged into this port's encoder input (an odometry pod): it writes the
+     * port's position and velocity, and the firmware's velocity control and RUN_TO_POSITION follow
+     * it, as the hub's do.
+     */
+    private boolean encoderPluggedElsewhere = false;
 
     public MotorUnit(MotorPort port, MotorModels.Spec spec) {
         this.port = port;
@@ -33,6 +39,11 @@ public final class MotorUnit {
 
     public double angle() {
         return angle;
+    }
+
+    /** Says that the port's encoder input is something else's (see {@link #encoderPluggedElsewhere}). */
+    public void encoderPluggedElsewhere() {
+        encoderPluggedElsewhere = true;
     }
 
     /** The motor's own current (what the hub reports for it). */
@@ -90,6 +101,7 @@ public final class MotorUnit {
     /** Advances the encoder with the shaft speed the physics produced. */
     public void integrate(double omega, double dt) {
         angle += omega * dt;
+        if (encoderPluggedElsewhere) return;
         port.rawTicks = angle * spec.ticksPerRadian();
         port.velocityTicksPerSecond = omega * spec.ticksPerRadian();
     }
@@ -104,7 +116,7 @@ public final class MotorUnit {
         if (!port.enabled) return Double.NaN;
         DcMotor.RunMode mode = port.mode;
         double maxTps = port.configuredType.getAchieveableMaxTicksPerSecond();
-        double measuredTps = omega * spec.ticksPerRadian();
+        double measuredTps = encoderPluggedElsewhere ? port.velocityTicksPerSecond : omega * spec.ticksPerRadian();
         boolean velocity = port.velocityCommand;
         double power = port.power;
         switch (mode) {
