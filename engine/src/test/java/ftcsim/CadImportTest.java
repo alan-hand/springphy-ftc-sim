@@ -996,6 +996,57 @@ class CadImportTest {
     }
 
     @Test
+    void aSlowShotThatFallsBackIntoItsRobotDoesntThrowTheRobot() throws Exception {
+        // A flywheel just spinning up lets the ball go at walking pace, from inside the robot's
+        // frame: it falls back into the robot. Forced out of it at once when its moment of passing
+        // through ended, it lifted and shoved the robot; it now goes on through until it is out.
+        RobotConfig cfg = load("mecanum-cad.json");
+        RobotConfig.Device launcher = cfg.devices.stream().filter(d -> d.name.equals("launcher")).findFirst().orElseThrow();
+        launcher.launch = new RobotConfig.Launch();
+        launcher.launch.yawDeg = 180.0;
+        launcher.launch.angleDeg = 80.0;
+        launcher.launch.exitM = new double[]{-0.05, 0.0, 0.12};
+        FieldModel field = FieldModel.loadBiobuzz();
+        Latency.commandNanos = 0;
+        Latency.i2cNanos = 0;
+        RobotRig rig = new RobotRig(cfg, new PhysicsWorld(field));
+        GameElements elements = new GameElements(field, rig);
+        Runnable step = () -> {
+            elements.beforeStep(DT);
+            rig.step(DT);
+        };
+        rig.place(0, -0.3, 0);
+        for (int i = 0; i < 300; i++) step.run();
+        List<Ball> held = elements.balls().stream().filter(b -> b.state() == State.HELD).collect(Collectors.toList());
+        assertTrue(!held.isEmpty(), "the pre-load");
+        rig.motors.get("launcher").port.power = 0.15;
+        for (int i = 0; i < 400; i++) step.run();
+        ServoPort feeder = rig.servoPorts().stream().filter(p -> p.name.equals("feeder")).findFirst().orElseThrow();
+        feeder.position = 1.0;
+        feeder.pwmEnabled = true;
+        Ball shot = null;
+        for (int i = 0; i < 2000 && shot == null; i++) {
+            step.run();
+            shot = held.stream().filter(x -> x.state() == State.FREE).findFirst().orElse(null);
+        }
+        assertNotNull(shot, "a ball was launched");
+        feeder.pwmEnabled = false;
+        rig.motors.get("launcher").port.power = 0;
+        double[] before = rig.body.robotTransform();
+        double lift = 0;
+        for (int i = 0; i < 1500; i++) {
+            step.run();
+            lift = Math.max(lift, rig.body.robotTransform()[11] - before[11]);
+        }
+        double[] after = rig.body.robotTransform();
+        double moved = Math.hypot(after[9] - before[9], after[10] - before[10]);
+        System.out.printf("slow shot: launched at %.2f m/s, robot moved %.1f mm, lifted %.1f mm%n", Geom3.norm(new double[]{shot.velocity().get0(),
+                shot.velocity().get1(), shot.velocity().get2()}), moved * 1000, lift * 1000);
+        assertTrue(moved < 0.005, "the robot stays put: moved " + moved);
+        assertTrue(lift < 0.002, "and on its wheels: lifted " + lift);
+    }
+
+    @Test
     void aCadFlywheelWithAnExitPointLetsTheBallGoThere() throws Exception {
         // A hood that carries the ball round the wheel: the robot file's exit_m, not the rim.
         RobotConfig cfg = load("mecanum-cad.json");

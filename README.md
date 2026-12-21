@@ -612,7 +612,8 @@ height]` in meters from the floor under the robot's center, and `efficiency` the
 share of the flywheel's surface speed (default `0.5`, a ball rolling between a turning wheel and a
 still hood). A CAD flywheel lets the ball go from its rim, along this direction, unless `exit_m`
 says where it leaves (a hood that carries the ball round the wheel lets it go elsewhere). The ball goes
-through its own robot for a moment as it leaves, whichever way it is thrown. A launcher with a
+through its own robot for a moment as it leaves, whichever way it is thrown, and until it is out
+of it (a slow throw that falls back into the robot's frame). A launcher with a
 `launch` object also pays for each throw: the ball's motion and spin come out of the flywheel's
 energy, so a quick volley sags by what its inertia (`load.inertia`) says.
 

@@ -281,6 +281,10 @@ public final class PhysicsWorld {
         if (robotStopMissing(g1, b2) || robotStopMissing(g2, b1)) return;
         int n = OdeHelper.collide(g1, g2, MAX_CONTACTS, contacts.getGeomBuffer());
         if (n == 0) return;
+        // Past its moment, a ball still inside the robot it left through (a slow throw that fell
+        // back into the robot's frame) keeps going through until it is out, instead of being
+        // forced out at once, which threw the robot about. Touching it from outside, it collides.
+        if (stillInside(m1, m2, n) || stillInside(m2, m1, n)) return;
         List<ChassisContact> on1 = "chassis".equals(m1.kind) ? chassisContacts.get(b1) : null;
         List<ChassisContact> on2 = "chassis".equals(m2.kind) ? chassisContacts.get(b2) : null;
         for (int i = 0; i < n; i++) {
@@ -310,6 +314,25 @@ public final class PhysicsWorld {
         DVector3C w = g.getBody().getPosition(), p = c.geom.pos;
         double along = (p.get0() - w.get0()) * r.get01() + (p.get1() - w.get1()) * r.get11() + (p.get2() - w.get2()) * r.get21();
         return Math.abs(along) > m.wheelHalfWidth + 0.001;
+    }
+
+    /** How deep in a ball may touch the robot it left through, and still be outside it. */
+    private static final double INSIDE_DEPTH_M = 0.003;
+    /** How long after its moment a ball can still be found inside (steps); later it is a new contact. */
+    private static final long STILL_INSIDE_STEPS = 2000;
+
+    /**
+     * Whether ball material {@code m}, which went through {@code other}'s robot as it left it, is
+     * still inside that robot (one of the {@code n} contacts just found is deeper than
+     * {@link #INSIDE_DEPTH_M}); if so it goes on passing through it for another step.
+     */
+    private boolean stillInside(Material m, Material other, int n) {
+        if (m.passThrough == null || m.passThrough != other.owner || steps > m.passThroughUntil + STILL_INSIDE_STEPS) return false;
+        double deepest = 0;
+        for (int i = 0; i < n; i++) deepest = Math.max(deepest, contacts.get(i).geom.depth);
+        if (deepest <= INSIDE_DEPTH_M) return false;
+        m.passThroughUntil = steps + 1;
+        return true;
     }
 
     /** Whether {@code stop} is a robot stop and {@code other} is not a robot's chassis body. */
