@@ -194,6 +194,13 @@ public final class SimRobot {
                 // One println, so robots building at the same time don't interleave their reports.
                 String who = sim.robots().size() > 1 ? label() + " " : "";
                 StringBuilder report = new StringBuilder(who).append("TeamCode: ").append(r.message());
+                ftcsim.runner.TeamLibraries.Resolution libs = compiler.libraries();
+                for (String l : libs.used()) report.append(System.lineSeparator()).append("  ").append(who).append("library ").append(l);
+                for (ftcsim.runner.TeamLibraries.LeftOut l : libs.leftOut()) {
+                    report.append(System.lineSeparator()).append("  ").append(who).append("left out library ").append(l.library())
+                            .append(" - ").append(l.reason());
+                }
+                for (String p : libs.problems()) report.append(System.lineSeparator()).append("  ").append(who).append("library problem: ").append(p);
                 for (TeamCodeCompiler.Skipped s : r.skipped()) {
                     report.append(System.lineSeparator()).append("  ").append(who).append("skipped ").append(s.file()).append(" - ").append(s.reason());
                 }
@@ -463,7 +470,7 @@ public final class SimRobot {
     private void reloadTeamCode() {
         TeamCodeCompiler.Result b = build;
         if (b == null || !(b.loader() instanceof URLClassLoader old)) return;
-        URLClassLoader fresh = new URLClassLoader(old.getURLs(), old.getParent());
+        URLClassLoader fresh = old instanceof ftcsim.runner.TeamCodeClassLoader t ? t.fresh() : new URLClassLoader(old.getURLs(), old.getParent());
         List<OpModeInfo> opModes = new ArrayList<>();
         for (OpModeInfo o : b.opModes()) {
             Class<?> type;

@@ -73,13 +73,20 @@ public final class TeamCodeCompiler {
 
     private final List<SourceRoot> roots;
     private final Path workDir;
+    private final TeamLibraries libraries;
     private int buildNumber = 0;
     /** The previous successful build's classes, which a running OpMode may still be loading. */
     private Path previousOut;
 
     public TeamCodeCompiler(List<SourceRoot> roots, Path workDir) {
+        this(roots, workDir, null);
+    }
+
+    /** With the team's third-party libraries ({@link TeamLibraries}), or null for none. */
+    public TeamCodeCompiler(List<SourceRoot> roots, Path workDir, TeamLibraries libraries) {
         this.roots = roots;
         this.workDir = workDir;
+        this.libraries = libraries;
     }
 
     public List<SourceRoot> roots() {
@@ -127,8 +134,11 @@ public final class TeamCodeCompiler {
             }
         }
 
+        TeamLibraries.Resolution libs = libraries == null ? TeamLibraries.Resolution.NONE : libraries.resolve();
         Path out = workDir.resolve("build-" + (++buildNumber) + "-" + System.currentTimeMillis());
-        String classpath = sdkClasspath();
+        List<String> entries = new ArrayList<>(List.of(sdkClasspath()));
+        for (Path jar : libs.jars()) entries.add(jar.toString());
+        String classpath = String.join(File.pathSeparator, entries);
         // -Xmaxerrs: javac stops reporting at 100 errors by default, and a file it says nothing about
         // can't be set aside. One old season's Road Runner drive class alone has more than that.
         List<String> options = List.of("--release", "8", "-Xlint:-options", "-nowarn", "-Xmaxerrs", "1000000", "-proc:none",
@@ -144,7 +154,13 @@ public final class TeamCodeCompiler {
                 List<File> sources = active.stream().sorted().map(Path::toFile).collect(Collectors.toList());
                 Iterable<? extends JavaFileObject> units = fm.getJavaFileObjectsFromFiles(sources);
                 DiagnosticCollector<JavaFileObject> diags = new DiagnosticCollector<>();
-                if (javac.getTask(null, fm, diags, options, null, units).call()) break;
+                if (javac.getTask(null, fm, diags, options, null, units).call()) {
+                    // Built; but a file whose classes use a library class that can't run here (it
+                    // needs a part of Android the simulator doesn't have) is set aside too, and the
+                    // rest built again without it.
+                    if (!setAsideUnusable(out, libs, active, texts, skipped, problems)) break;
+                    continue;
+                }
                 Map<Path, List<Diagnostic<? extends JavaFileObject>>> failing = new LinkedHashMap<>();
                 for (Diagnostic<? extends JavaFileObject> d : diags.getDiagnostics()) {
                     if (d.getKind() != Diagnostic.Kind.ERROR || d.getSource() == null) continue;
@@ -156,7 +172,9 @@ public final class TeamCodeCompiler {
                     if (!active.remove(p)) continue;
                     setAside = true;
                     Diagnostic<? extends JavaFileObject> first = e.getValue().get(0);
-                    skipped.add(new Skipped(display(p), "line " + first.getLineNumber() + ": " + firstLine(first.getMessage(Locale.US))));
+                    String leftOut = leftOutLibrary(libs, e.getValue());
+                    skipped.add(new Skipped(display(p), leftOut != null ? leftOut
+                            : "line " + first.getLineNumber() + ": " + firstLine(first.getMessage(Locale.US))));
                     problems.addAll(problems(p, texts.get(p), e.getValue()));
                 }
                 if (!setAside) {
@@ -178,7 +196,10 @@ public final class TeamCodeCompiler {
         List<OpModeInfo> opModes;
         URLClassLoader loader;
         try {
-            loader = new URLClassLoader(new URL[]{out.toUri().toURL()}, OpMode.class.getClassLoader());
+            List<URL> urls = new ArrayList<>();
+            urls.add(out.toUri().toURL());
+            for (Path jar : libs.jars()) urls.add(jar.toUri().toURL());
+            loader = new TeamCodeClassLoader(urls.toArray(new URL[0]), OpMode.class.getClassLoader());
             // The samples by full name: a team's copy of one in TeamCode may keep its class name
             // (FIRST's instructions are to copy a sample and remove @Disabled) and isn't a sample.
             Set<String> sampleClasses = new HashSet<>();
@@ -196,7 +217,75 @@ public final class TeamCodeCompiler {
         long millis = System.currentTimeMillis() - t0;
         String msg = String.format(Locale.US, "Built %d file%s in %.1f s%s", active.size(), active.size() == 1 ? "" : "s",
                 millis / 1000.0, skipped.isEmpty() ? "" : String.format(Locale.US, "; %d skipped", skipped.size()));
+        if (!libs.summary().isEmpty()) msg += " (" + libs.summary() + ")";
         return new Result(true, msg, loader, opModes, skipped, problems, active.size(), millis);
+    }
+
+    /** The libraries of the last build: what was used, left out, and what went wrong. */
+    public TeamLibraries.Resolution libraries() {
+        return libraries == null ? TeamLibraries.Resolution.NONE : libraries.resolve();
+    }
+
+    private static final Pattern MISSING_PACKAGE = Pattern.compile("package ([\\w.]+) does not exist");
+
+    /**
+     * Why a file was set aside, when it is because it uses a library that was left out (an
+     * Android library, whose packages start with its group): that library and why, rather than
+     * javac's "package ... does not exist". Null otherwise.
+     */
+    private static String leftOutLibrary(TeamLibraries.Resolution libs, List<Diagnostic<? extends JavaFileObject>> errors) {
+        for (Diagnostic<? extends JavaFileObject> d : errors) {
+            Matcher m = MISSING_PACKAGE.matcher(d.getMessage(Locale.US));
+            if (!m.find()) continue;
+            for (TeamLibraries.LeftOut l : libs.leftOut()) {
+                String group = l.library().split(":")[0];
+                if ((m.group(1) + ".").startsWith(group + ".")) {
+                    return "line " + d.getLineNumber() + ": uses " + l.library() + ", which the simulator leaves out: " + l.reason();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Sets aside the files whose compiled classes use a library class that can't run in the
+     * simulator ({@link TeamLibraries.Resolution#unusable}), with the reason. Whether it set any aside.
+     */
+    private boolean setAsideUnusable(Path out, TeamLibraries.Resolution libs, Set<Path> active, Map<Path, String> texts,
+                                     List<Skipped> skipped, List<Problem> problems) throws IOException {
+        if (libs.unusable().isEmpty()) return false;
+        // Each file by its package folder and name, as a class file's SourceFile names it.
+        Map<String, Path> byClassPath = new HashMap<>();
+        for (Path f : active) {
+            Matcher pkg = PACKAGE.matcher(texts.get(f));
+            String dir = pkg.find() ? pkg.group(1).replace('.', '/') + "/" : "";
+            byClassPath.put(dir + f.getFileName(), f);
+        }
+        Map<Path, String> reasons = new LinkedHashMap<>();
+        List<Path> classFiles;
+        try (Stream<Path> s = Files.walk(out)) {
+            classFiles = s.filter(p -> p.toString().endsWith(".class")).sorted().collect(Collectors.toList());
+        }
+        for (Path c : classFiles) {
+            TeamLibraries.ClassUse use = TeamLibraries.classUse(c);
+            String why = libs.whyUnusable(use.uses());
+            if (why == null) continue;
+            String name = use.name();
+            String dir = name.contains("/") ? name.substring(0, name.lastIndexOf('/') + 1) : "";
+            Path file = byClassPath.get(dir + use.sourceFile());
+            if (file != null) reasons.putIfAbsent(file, why);
+        }
+        for (Map.Entry<Path, String> e : reasons.entrySet()) {
+            Path f = e.getKey();
+            active.remove(f);
+            String text = texts.get(f);
+            String used = e.getValue().substring("uses ".length(), e.getValue().indexOf(' ', "uses ".length()));
+            int at = Math.max(0, text.indexOf(used.substring(used.lastIndexOf('.') + 1)));
+            int line = lineColumn(text, at)[0];
+            skipped.add(new Skipped(display(f), "line " + line + ": " + e.getValue()));
+            problems.add(problem(f, text, at, at, e.getValue()));
+        }
+        return !reasons.isEmpty();
     }
 
     /**
@@ -357,9 +446,10 @@ public final class TeamCodeCompiler {
         }
     }
 
-    /** A cheap fingerprint of the sources, to notice edits. */
+    /** A cheap fingerprint of the sources (and of the Gradle files that list the libraries), to notice edits. */
     public String fingerprint() {
         StringBuilder sb = new StringBuilder();
+        if (libraries != null) sb.append(libraries.fingerprint());
         for (SourceRoot root : roots) {
             if (!Files.isDirectory(root.dir())) continue;
             try {
