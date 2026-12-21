@@ -946,6 +946,45 @@ class CadImportTest {
         throw new AssertionError("no ball was launched");
     }
 
+    @Test
+    void aCadFlywheelWithAnExitPointLetsTheBallGoThere() throws Exception {
+        // A hood that carries the ball round the wheel: the robot file's exit_m, not the rim.
+        RobotConfig cfg = load("mecanum-cad.json");
+        RobotConfig.Device launcher = cfg.devices.stream().filter(d -> d.name.equals("launcher")).findFirst().orElseThrow();
+        launcher.launch = new RobotConfig.Launch();
+        launcher.launch.yawDeg = 180.0;
+        launcher.launch.angleDeg = 60.0;
+        launcher.launch.exitM = new double[]{-0.25, 0.0, 0.25};
+        FieldModel field = FieldModel.loadBiobuzz();
+        Latency.commandNanos = 0;
+        Latency.i2cNanos = 0;
+        RobotRig rig = new RobotRig(cfg, new PhysicsWorld(field));
+        GameElements elements = new GameElements(field, rig);
+        Runnable step = () -> {
+            elements.beforeStep(DT);
+            rig.step(DT);
+        };
+        rig.place(0, -0.3, 0);
+        rig.motors.get("launcher").port.power = 1;
+        for (int i = 0; i < 1500; i++) step.run();
+        List<Ball> held = elements.balls().stream().filter(b -> b.state() == State.HELD).collect(Collectors.toList());
+        assertTrue(!held.isEmpty(), "the pre-load");
+        ServoPort feeder = rig.servoPorts().stream().filter(p -> p.name.equals("feeder")).findFirst().orElseThrow();
+        feeder.position = 1.0;
+        feeder.pwmEnabled = true;
+        for (int i = 0; i < 1500; i++) {
+            step.run();
+            Ball b = held.stream().filter(x -> x.state() == State.FREE).findFirst().orElse(null);
+            if (b == null) continue;
+            double[] p = {b.position().get0(), b.position().get1(), b.position().get2()};
+            double[] exit = Geom3.apply(rig.body.robotTransform(), new double[]{-0.25, 0.0, 0.25});
+            assertEquals(0, Geom3.norm(Geom3.sub(p, exit)), 0.02, "leaves where exit_m says (measured a step later)");
+            assertTrue(b.velocity().get0() < -1, "over the back");
+            return;
+        }
+        throw new AssertionError("no ball was launched");
+    }
+
     /** A two-stage cascade slide from STEP parts: the motor drives stage 1, stage 2 follows at twice. */
     @Test
     void cascadeSlideFollowsItsMotor(@TempDir Path dir) throws Exception {

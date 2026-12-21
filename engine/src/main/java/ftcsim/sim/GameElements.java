@@ -570,13 +570,15 @@ public final class GameElements {
         double top = c.groundClearanceM + c.frameHeightM;
         CadPart flywheel = r.launcherPart;
         DVector3 p;
-        if (flywheel != null) {
+        if (launch != null && launch.exitM != null) {
+            // Where the robot file says it leaves, CAD flywheel or not: a hood that carries the
+            // ball round the wheel lets it go well away from the rim point along the launch.
+            p = rig.body.pointToWorld(launch.exitM[0], launch.exitM[1], launch.exitM[2]);
+        } else if (flywheel != null) {
             // Leaves the CAD flywheel's rim along the launch direction.
             double[] fb = flywheel.bounds;
             double out = r.launcherWheelRadius + b.radius + 0.005;
             p = flywheel.world(new double[]{(fb[0] + fb[3]) / 2 + out * dir[0], (fb[1] + fb[4]) / 2 + out * dir[1], (fb[2] + fb[5]) / 2 + out * dir[2]});
-        } else if (launch != null && launch.exitM != null) {
-            p = rig.body.pointToWorld(launch.exitM[0], launch.exitM[1], launch.exitM[2]);
         } else {
             // A hood 0.07 m long above the back of the chassis.
             p = rig.body.pointToWorld(LAUNCHER_X_M + 0.07 * dir[0], 0.07 * dir[1], top + LAUNCHER_ABOVE_TOP_M + 0.07 * dir[2]);
