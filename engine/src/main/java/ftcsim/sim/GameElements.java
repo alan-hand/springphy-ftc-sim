@@ -583,7 +583,8 @@ public final class GameElements {
         RobotConfig.Launch launch = r.launcher == null ? null : r.launcher.device.launch;
         double base = launch != null && launch.angleDeg != null ? launch.angleDeg : LAUNCH_ANGLE_AT_CENTER_DEG;
         double a = base + (r.hood == null ? 0 : r.hood.angleDeg() * LAUNCH_ANGLE_PER_SERVO_DEG);
-        return Math.max(LAUNCH_ANGLE_MIN_DEG, Math.min(LAUNCH_ANGLE_MAX_DEG, a));
+        // The hood's travel stops it between 15 and 80 degrees; a launcher's own angle beyond those stays.
+        return Math.max(Math.min(LAUNCH_ANGLE_MIN_DEG, base), Math.min(Math.max(LAUNCH_ANGLE_MAX_DEG, base), a));
     }
 
     /** The first robot's launch elevation. */

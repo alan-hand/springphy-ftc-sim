@@ -667,6 +667,9 @@ class GameElementsTest {
         hood.position = 1.0;   // the hood servo 150 degrees up adds 25 degrees, as it does to the default 50
         s.run(1.5);
         assertEquals(60, s.elements.launchAngleDeg(), 0.5);
+        // A steeper launcher than the hood's travel allows (80 degrees) keeps its own angle.
+        Setup steep = withLaunch(dir, "{ \"angle_deg\": 84 }");
+        assertEquals(84, steep.elements.launchAngleDeg(), 0.5);
         // Without the rest of launch, a robot still throws over its front from above the chassis's back.
         Object[] l = launchOne(s);
         double[] p = (double[]) l[1], v = (double[]) l[2];
