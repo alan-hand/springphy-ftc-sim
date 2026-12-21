@@ -755,7 +755,7 @@ else is optional.
 | `forward`, `up` | the CAD axes that point to the robot's front and up: `+x`, `-y`, `+z`... Default: worked out from the wheels and part names, as above |
 | `origin_mm` | the point on the floor under the robot's center, in CAD coordinates (mm). Default: the middle of the drive wheels, at the bottom of the wheels |
 | `wheels` | the parts of each drive wheel, such as `{"front_left": ["FL Wheel*"], ...}`. Default: parts or assemblies named like *wheel*, *mecanum* or *omni* that touch the floor, sorted by where they are |
-| `ignore` | parts to leave out, such as field elements or reference geometry |
+| `ignore` | parts to leave out, such as field elements or reference geometry: name patterns, or `{"parts": [...], "within_mm": [[x, y, z], [x, y, z]]}` for only the parts so named whose middle is in that box (CAD coordinates, mm) |
 | `links` | the parts that move, one entry each, as below. Rollers and flywheels that aren't listed are found by their motor's name |
 
 | Link field | What it sets |

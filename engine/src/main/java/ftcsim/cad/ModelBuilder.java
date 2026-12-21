@@ -9,7 +9,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 
 import ftcsim.config.RobotConfig;
 
@@ -113,7 +115,7 @@ public final class ModelBuilder {
         List<MeshPart> raw = new ArrayList<>();   // CAD coordinates
         int ignored = 0;
         for (MeshPart p : cadParts) {
-            if (matchesAny(p.path(), cad.ignore)) {
+            if (ignored(p)) {
                 ignored++;
                 continue;
             }
@@ -305,16 +307,53 @@ public final class ModelBuilder {
 
     /** Whether a part (CAD coordinates) has its middle in the link's within_mm box, if it has one. */
     private static boolean within(MeshPart p, RobotConfig.CadLink l) {
-        if (l.withinMm == null) return true;
-        if (l.withinMm.length != 2 || l.withinMm[0] == null || l.withinMm[1] == null || l.withinMm[0].length != 3 || l.withinMm[1].length != 3) {
-            throw new IllegalArgumentException("cad link " + l.name + ": within_mm needs two corners, [[x, y, z], [x, y, z]]");
+        return l.withinMm == null || inBox(p, l.withinMm, "cad link " + l.name);
+    }
+
+    /** Whether a part (CAD coordinates) has its middle in a box given by two corners (mm). */
+    private static boolean inBox(MeshPart p, double[][] box, String what) {
+        if (box.length != 2 || box[0] == null || box[1] == null || box[0].length != 3 || box[1].length != 3) {
+            throw new IllegalArgumentException(what + ": within_mm needs two corners, [[x, y, z], [x, y, z]]");
         }
         double[] c = centerOf(p.bounds());
         for (int k = 0; k < 3; k++) {
-            double lo = Math.min(l.withinMm[0][k], l.withinMm[1][k]) * 0.001, hi = Math.max(l.withinMm[0][k], l.withinMm[1][k]) * 0.001;
+            double lo = Math.min(box[0][k], box[1][k]) * 0.001, hi = Math.max(box[0][k], box[1][k]) * 0.001;
             if (c[k] < lo || c[k] > hi) return false;
         }
         return true;
+    }
+
+    /**
+     * Whether cad.ignore leaves a part out: a name pattern, or {"parts": [patterns], "within_mm":
+     * box} for only the parts so named in that box (CAD coordinates).
+     */
+    private boolean ignored(MeshPart p) {
+        if (cad.ignore == null) return false;
+        for (JsonElement e : cad.ignore) {
+            if (e == null || e.isJsonNull()) continue;
+            if (e.isJsonPrimitive()) {
+                if (matches(p.path(), e.getAsString())) return true;
+                continue;
+            }
+            if (!e.isJsonObject() || !e.getAsJsonObject().has("parts")) {
+                throw new IllegalArgumentException("cad.ignore: each entry is a name pattern or {\"parts\": [...], \"within_mm\": [[x, y, z], [x, y, z]]}");
+            }
+            JsonObject o = e.getAsJsonObject();
+            List<String> patterns = new ArrayList<>();
+            if (o.get("parts").isJsonArray()) o.getAsJsonArray("parts").forEach(x -> patterns.add(x.getAsString()));
+            else patterns.add(o.get("parts").getAsString());
+            if (!matchesAny(p.path(), patterns)) continue;
+            if (!o.has("within_mm")) return true;
+            JsonArray w = o.getAsJsonArray("within_mm");
+            double[][] box = new double[w.size()][];
+            for (int i = 0; i < w.size(); i++) {
+                JsonArray c = w.get(i).getAsJsonArray();
+                box[i] = new double[c.size()];
+                for (int k = 0; k < c.size(); k++) box[i][k] = c.get(k).getAsDouble();
+            }
+            if (inBox(p, box, "cad.ignore")) return true;
+        }
+        return false;
     }
 
     /** The parts of a STEP link: its name patterns, or the parts and sub-assemblies called its name. */
@@ -607,7 +646,7 @@ public final class ModelBuilder {
             RobotModel.Group g = groupOf.get(e.getKey());
             double[] t = e.getValue();
             for (MeshPart p : l.visuals) {
-                if (matchesAny(p.path(), cad.ignore)) continue;
+                if (ignored(p)) continue;
                 g.parts.add(p.transformed(t));
                 partCount++;
             }

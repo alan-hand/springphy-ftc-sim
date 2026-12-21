@@ -188,8 +188,14 @@ class CadImportTest {
     }
 
     private static RobotModel mecanumWith(RobotConfig cfg, List<MeshPart> more, List<RobotConfig.CadLink> links) {
+        return mecanumWith(cfg, more, links, c -> { });
+    }
+
+    private static RobotModel mecanumWith(RobotConfig cfg, List<MeshPart> more, List<RobotConfig.CadLink> links,
+                                          java.util.function.Consumer<RobotConfig.Cad> also) {
         cfg.cad = new RobotConfig.Cad();
         cfg.cad.links = new ArrayList<>(links);
+        also.accept(cfg.cad);
         cfg.cad.file = "test.step";
         cfg.cad.forward = "+x";
         cfg.cad.up = "+z";
@@ -226,6 +232,13 @@ class CadImportTest {
         double[] b = g.bounds();
         assertTrue((b[0] + b[3]) / 2 > 0.15, "the front one: " + (b[0] + b[3]) / 2);
         assertEquals(1, m.base().parts.stream().filter(p -> p.path().contains("Gecko")).count(), "the feeder's stays with the chassis");
+
+        // cad.ignore takes the same box: the feeder's gecko left out, the intake's kept.
+        RobotConfig leftOut = RobotConfig.load(Path.of("robots/mecanum.json"), false);
+        RobotModel without = mecanumWith(leftOut, geckos, List.of(), c -> c.ignore.add(com.google.gson.JsonParser.parseString(
+                "{\"parts\": [\"Gecko Wheel\"], \"within_mm\": [[-100, -300, 150], [100, 300, 300]]}")));
+        assertEquals(1, without.base().parts.stream().filter(p -> p.path().contains("Gecko")).count(), "the intake's gecko is kept");
+        assertTrue(without.notes.stream().anyMatch(n -> n.contains("1 parts left out")), String.join("; ", without.notes));
 
         RobotConfig nowhere = RobotConfig.load(Path.of("robots/mecanum.json"), false);
         RobotConfig.CadLink none = new RobotConfig.CadLink();

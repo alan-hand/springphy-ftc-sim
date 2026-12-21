@@ -11,6 +11,7 @@ import java.util.List;
 import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 /**
@@ -62,8 +63,11 @@ public final class RobotConfig {
         public String up;
         /** The point on the floor under the robot's center, in CAD coordinates (mm); default: automatic. */
         public double[] originMm;
-        /** Parts to leave out entirely (name patterns). */
-        public List<String> ignore = new ArrayList<>();
+        /**
+         * Parts to leave out entirely: name patterns, or {"parts": [patterns], "within_mm": [[x, y,
+         * z], [x, y, z]]} for only the parts so named whose middle is in that box (CAD coordinates).
+         */
+        public List<JsonElement> ignore = new ArrayList<>();
         /**
          * The drivetrain wheels: wheel (front_left, front_right, back_left, back_right; for "tank"
          * left_front, left_middle, ...) to the CAD parts (STEP name patterns) or links (URDF) that
